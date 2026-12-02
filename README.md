@@ -1,357 +1,234 @@
 # AutoTailor
 
-A zero-touch, deterministic job watcher and resume tailoring pipeline for AI Engineering and Data Science roles.
+Finds new-grad ML, AI, data and software roles twice a day, picks the ones you fit best, and builds a one-page resume for each one from content you wrote. The resume pipeline never uses an LLM, so nothing gets invented.
 
-[Quickstart](#quickstart) · [AI Agent Context](#using-with-ai-coding-agents) · [Repository Structure](#repository-structure) · [System Architecture](#system-architecture) · [Customization Guide](#customization-guide) · [Background Automation](#background-automation)
-
----
-
-## Overview
-
-Job seeking in technical sectors—specifically AI Engineering, MLOps, and Data Science—demands rapid responses to newly published postings and precise keyword alignment for Applicant Tracking Systems (ATS). However, existing automated application and tailoring tools overwhelmingly depend on generative end-to-end Large Language Model (LLM) rewrites.
-
-This conventional approach suffers from two fundamental engineering flaws:
-1. **Hallucination and Experience Drift**: When prompted to adjust resume bullet points, LLMs frequently invent frameworks, exaggerate metrics, fabricate project scopes, or warp candidate experience, creating substantial liabilities during technical interviews.
-2. **Layout and ATS Incompatibility**: Converting markdown or LLM output into PDFs breaks strict single-page constraints, damages Flexbox/grid layouts, and generates unparseable artifact tags that fail automated resume screeners.
-
-**AutoTailor** eliminates both failure modes through architectural separation of concerns. The LLM is confined strictly to a read-only keyword extraction and track classification role. All document generation and keyword insertions are executed deterministically through Python regex routines, canonical casing normalization, and raw HTML/CSS rendering in headless Playwright Chromium.
+[Try it](#try-it-in-5-minutes) · [Make it yours](#make-it-yours) · [Daily use](#daily-use) · [How it works](#how-it-works) · [AI agents](#using-with-ai-coding-agents) · [Troubleshooting](#troubleshooting)
 
 ---
 
-## Using with AI Coding Agents
+## What it does
 
-If you are customizing, building, or refactoring this pipeline using AI coding assistants (Cursor, Windsurf, Claude Code, GitHub Copilot, Gemini CLI, or Antigravity), point your agent to [`context.md`](context.md):
+**Tailors resumes without inventing anything.** You keep three files: your projects (4 one-line bullets each), your skills (each linked to the project or job where you used it), and a base resume with your education and experience. For a given job description, AutoTailor:
 
-> **Prompt for your AI Agent:**  
-> *"Please read `context.md` before making any changes. Adhere strictly to the three architectural invariants: zero LLM bullet rewriting, raw HTML/CSS flexbox for PDF rendering, and strict 1-page PDF enforcement."*
+- picks the 3 most relevant projects and, inside each, the most relevant bullets
+- rebuilds your Skills lines from skills you actually listed, putting the ones the job asks for first
+- moves your most relevant experience bullets up within each role (nothing is cut or reworded)
+- renders a one-page PDF, reads it back the way an applicant tracking system would, and writes a report explaining every choice
+- lists the tools the job asks for that you don't have, so you can decide whether to apply
 
-[`context.md`](context.md) provides AI tools with immediate architectural guardrails, component maps, and safe customization steps so they don't break the deterministic engine.
+**Finds jobs and sends you the best ones.** The watcher reads GitHub new-grad lists plus the public Greenhouse, Lever and Ashby job boards of about 100 companies. It drops roles you can't take (clearance, no sponsorship, 3+ years, PhD-only, senior titles), scores the rest, and posts up to 7 resumes per run to Discord. Each post includes the score breakdown, matched skills and gaps.
 
----
+Here is a real resume it generated for the sample candidate and [`examples/sample_jd.txt`](examples/sample_jd.txt) (a computer vision role). It led with the vision project, put PyTorch and NumPy first in Skills, and listed Kubernetes and Spark as gaps ([full report](docs/sample_report.txt)):
 
-## Key Results and Differentiators
-
-- **0% Hallucination Rate**: Restricted Gemini model to read-only classification and keyword extraction. Bullet points and work history are **100% immutable**.
-- **100% Structural Fidelity**: Playwright renders raw HTML/CSS directly to PDF. Right-aligned dates, dual-column headers, and flexbox grids remain intact without markdown parsing artifacts.
-- **Strict 1-Page PDF Invariant**: `pypdf` validates the rendered page count. Any overflow (>1 page) is instantly purged and logged.
-- **Automated Work-Authorization Gating**: Pre-inference regex checks drop security-clearance or US-citizen-only roles before spending API tokens.
-- **Canonical Keyword Engine**: Normalizes extracted skills against a master tech dictionary (`pytorch` → `PyTorch`, `fastapi` → `FastAPI`, `sql` → `SQL`).
-- **Zero Cloud Costs**: Runs entirely on macOS `launchd` / `cron` with Google AI Studio free tier and Discord webhooks.
+<img src="docs/sample_resume.png" alt="Resume generated by AutoTailor for the sample candidate and a sample computer vision job description" width="640">
 
 ---
 
-## Repository Structure
+## Try it in 5 minutes
 
-```
-autotailor/
-├── context.md                          # AI Developer Context & strict design constraints
-├── run.sh                              # Background runner script for cron/launchd
-├── manual.sh                           # Shortcut for on-demand JD tailoring
-├── requirements.txt                    # Python dependencies
-│
-├── config/
-│   ├── candidate_profile.example.yaml  # Tracked template for your personal details
-│   ├── candidate_profile.yaml          # Local, gitignored personal candidate profile
-│   └── job_search.yaml                 # Multi-feed job board sources & queries
-│
-├── templates/
-│   └── resume_template.html            # Master ATS-friendly HTML/CSS layout (Flexbox)
-│
-├── data/
-│   ├── base_resumes/
-│   │   ├── template_ai_engineer.md     # Open-source starter AI Engineering resume
-│   │   ├── template_data_science.md    # Open-source starter Data Science resume
-│   │   ├── base_ai_engineer.md         # (Optional) Your personal AI resume (.gitignore'd)
-│   │   └── base_data_science.md        # (Optional) Your personal DS resume (.gitignore'd)
-│   ├── watch_state.json                # SHA-256 deduplication database (.gitignore'd)
-│   └── output/                         # Generated 1-page PDFs (.gitignore'd)
-│
-├── src/
-│   ├── main.py                         # 5-stage automated scraping & delivery loop
-│   ├── manual.py                       # CLI for single-job tailoring & testing
-│   ├── ai_tailor/
-│   │   ├── gemini_client.py            # Read-only Gemini classifier & keyword extractor
-│   │   └── patch_applier.py            # Canonical casing engine & regex skills patcher
-│   ├── filtering/
-│   │   └── eligibility.py              # Regex work-auth, clearance & title filtering
-│   ├── renderer/
-│   │   └── pdf_generator.py            # Jinja2 template renderer & Playwright PDF printer
-│   ├── scraper/
-│   │   ├── adapters.py                 # Multi-source scrapers (Simplify, SpeedyApply, Zapply, SmartRecruiters)
-│   │   └── state_manager.py            # Persistent SHA-256 fingerprint ledger
-│   └── delivery/
-│       └── discord_webhook.py          # Discord rich embed & PDF dispatch
-│
-└── docs/
-    ├── architecture.md                 # In-depth architectural breakdown
-    ├── automation.md                   # Complete macOS launchd / cron scheduling guide
-    └── decisions.md                    # Architectural Decision Records (ADRs)
+The repo ships with a complete sample candidate ("John Doe"), so you can see it work before customizing anything.
+
+```bash
+git clone https://github.com/sharmaaaryan4012/autotailor-showcase.git autotailor
+cd autotailor
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+.venv/bin/python -m playwright install chromium
+
+./manual.sh examples/sample_jd.txt --dry-run --no-llm      # see the picks and the reasons
+./manual.sh examples/sample_jd.txt --no-discord --no-llm   # make the PDF in data/output/
+./run.sh live --dry-run                                     # see which live jobs it would pick for John
 ```
 
+Requires Python 3.11+ and macOS or Linux (scheduling instructions are for macOS `launchd`).
+
 ---
 
-## System Architecture
+## Make it yours
+
+Do these in order. Run `./manual.sh check` whenever you edit a config file: it confirms the files agree, every bullet fits on one line, and every project combination fits on one page.
+
+### 1. Profile
+```bash
+cp config/candidate_profile.example.yaml config/candidate_profile.yaml   # gitignored
+cp .env.example .env                                                      # gitignored
+```
+Fill in your name, contact details and schools. In `.env`, `DISCORD_WEBHOOK_URL` is optional (without it, PDFs are only saved locally) and `GEMINI_API_KEY` is optional.
+
+### 2. Base resume
+```bash
+cp data/base_resumes/template_master.md data/base_resumes/base_master.md   # gitignored
+```
+Replace the education and experience with your own. It's HTML, so keep the `<div class="row">` structure. Keep every `<!-- ID: ... -->` comment:
+- `SKILLS_LANG`, `SKILLS_SWE`, `SKILLS_AI_ML`, `SKILLS_CERT` and `PROJECTS_START` are filled in automatically.
+- Give each experience bullet an ID like `ACME_01`, `ACME_02` (one prefix per job), and list the prefixes under `experience_roles` in `config/skills.yaml`.
+
+### 3. Projects: `config/projects.yaml`
+For each project:
+
+| Field | What to put |
+| :--- | :--- |
+| `header` | `Name \| link` on the left, dates on the right. A non-GitHub link counts as a live site. Dates like `Mar 2025` or `Jun 2025 &ndash; Present` decide which project is newer. |
+| `bullets_4` | Your 4 best bullets, **each short enough for one line** (about 100-115 characters). |
+| `bullets_3`, `bullets_2` | The subsets to use when a job description matches nothing. |
+| `skills`, `topics` | What the project shows. Used to rank projects against a job description. |
+| `bullet_tags` | One list per bullet, same order. Decides which bullets show for a given job. |
+| `priority` (top of file) | Final tie-break order. |
+
+### 4. Skills: `config/skills.yaml`
+This is the only list of skills that can appear on your resume.
+- Each skill has a `row` (which Skills line), optional `aliases` (other spellings a job might use), and `evidence` (project IDs, experience role IDs, or `BASE`).
+- `rows` sets each line's `always` skills, `default` fill order and character budget.
+- `topics` are phrases like "distributed systems" that help rank projects. They are never printed.
+- `not_claimed` lists tools you don't have. They only appear in the gap report.
+- `certifications` sets the certifications line for each track (AI engineering or data science).
+
+### 5. Experience tags: `config/experience.yaml`
+Tag your experience bullets with skills or topics, so the most relevant ones move up within each role.
+
+### 6. Check it
+```bash
+./manual.sh check
+./manual.sh list        # valid project IDs and skills
+```
+
+### 7. Job search
+- `config/companies.yaml`: companies to read directly. Find a company's careers page, see whether it uses Greenhouse, Lever or Ashby, and add its board ID.
+- `config/job_search.yaml`:
+  - `eligibility.needs_visa_sponsorship`: set to `false` if you don't need sponsorship.
+  - `reject_clearance_roles`, `excluded_companies` and the feed list are also here.
+- Fit cutoff: `MIN_FIT_SCORE` in `.env` (default 60), or `--min-fit`.
+- Try it: `./run.sh live --dry-run`, then `./run.sh report`.
+
+### 8. Schedule
+See [`docs/automation.md`](docs/automation.md). The default is every day at 10:00 and 22:00, at most 7 resumes per run and 14 per day.
+
+---
+
+## Daily use
+
+### One job description
+Paste it into `manual_input.txt` (copy `manual_input.example.txt` first), optionally with headers, then run `./manual.sh`.
+
+```text
+Company: Acme
+Role: ML Engineer
+Projects: Sightline, LedgerFlow   # 1-3 projects to force; the rest are picked from the JD
+Skills: Go, Redis                 # shown first on their lines; must be in skills.yaml
+Exclude Projects: NetProbe        # keep off this resume
+Exclude Skills: R
+Project Count: 3                  # 3 = 4+3+2 bullets (default), 2 = 4+4
+Order: relevance                  # or "recent" for newest first
+Track: ai                         # ai or ds: only changes the certifications line
+URL: https://...
+---
+<job description>
+```
+
+| Command | What it does |
+| :--- | :--- |
+| `./manual.sh` | PDF + report in `data/output/`, posted to Discord if configured |
+| `./manual.sh --dry-run` | Show the picks and reasons, no PDF |
+| `./manual.sh --batch jobs/ --no-discord` | One PDF + report per `.txt` file in `jobs/` |
+| `./manual.sh help` | Everything else |
+
+### The watcher
+| Command | What it does |
+| :--- | :--- |
+| `./run.sh status` | Schedule and last run summary |
+| `./run.sh report` | Last run: counts per source, rejection reasons, ranked shortlist with scores |
+| `./run.sh live --dry-run` | Fetch and score now, send nothing |
+| `./run.sh live` | Real run, printed to the terminal |
+| `./run.sh help` | Everything else |
+
+---
+
+## How it works
+
+See [`docs/architecture.md`](docs/architecture.md) for the full diagram and scoring details.
 
 ```mermaid
-flowchart TB
-    subgraph IngestionPlane["1. Ingestion & Pre-Filtering Plane"]
-        Simplify["Simplify Feed (New Grad Stream)"]
-        Speedy["SpeedyApply Feed (AI/ML Stream)"]
-        Zapply["Zapply Feed (Data Science Stream)"]
-        SmartRec["SmartRecruiters API (Direct ATS Queries)"]
-        
-        Dedup["SHA-256 Deduplication Ledger (watch_state.json)"]
-        Gate["Regex Work-Auth Gate (Clearance / Citizenship / Sponsorship)"]
-        PlaywrightDOM["Playwright DOM Extractor (Headless Chromium JD Resolution)"]
-
-        Simplify --> Dedup
-        Speedy --> Dedup
-        Zapply --> Dedup
-        SmartRec --> Dedup
-        Dedup --> Gate
-        Gate -->|"Eligible (PASS / REVIEW)"| PlaywrightDOM
+flowchart LR
+    subgraph Find["Find (watcher)"]
+        A["Job feeds + company boards"] --> B["Hard rejects:<br/>clearance, sponsorship,<br/>3+ years, PhD, senior"]
+        B --> C["Rule-based fit score"]
+        C --> D{"Top 7 per run,<br/>14 per day"}
     end
-
-    subgraph InferencePlane["2. Read-Only Inference & Deterministic Patching Plane"]
-        Gemini["Gemini Inference Engine (Structured ResumePatch: Core Skills & Track)"]
-        Canonical["Canonical Casing Dictionary (pytorch -> PyTorch, fastapi -> FastAPI)"]
-        TrackRouter{"Track Router"}
-        TrackAI["AI Engineering Track (base_ai_engineer.md)"]
-        TrackDS["Data Science Track (base_data_science.md)"]
-        Patcher["Deterministic HTML Patch Applier (Skills Regex Injection)"]
-        
-        PlaywrightDOM --> Gemini
-        Gemini --> Canonical
-        Canonical --> TrackRouter
-        TrackRouter -->|"AI_ENGINEERING"| TrackAI
-        TrackRouter -->|"DATA_SCIENCE"| TrackDS
-        TrackAI --> Patcher
-        TrackDS --> Patcher
+    M["manual_input.txt"] --> E
+    D --> E["Match JD to your<br/>skills + topics"]
+    subgraph Engine["Resume engine (no LLM)"]
+        E --> F["Pick projects, bullets,<br/>skills, order"]
+        F --> G["Fill your base resume,<br/>audit every line"]
     end
+    G --> H["1-page PDF,<br/>ATS read-back"]
+    H --> I["Discord + report"]
+    Y["skills.yaml<br/>projects.yaml<br/>experience.yaml"] --> E
+```
 
-    subgraph DeliveryPlane["3. Document Rendering & Delivery Plane"]
-        Profile["Candidate Profile (config/candidate_profile.yaml)"]
-        HTMLTemplate["ATS HTML/CSS Master Template (templates/resume_template.html)"]
-        PDFPrint["Playwright PDF Engine (A4 Flexbox Print)"]
-        Verifier{"pypdf Single-Page Check"}
-        Discord["Discord Webhook Alert (Rich Embed + PDF)"]
-        LocalExport["Local Filesystem Sync (Optional Cloud Export)"]
-        Discard["Purge & Log Overflow (>1 Page)"]
-        
-        Patcher --> PDFPrint
-        Profile --> PDFPrint
-        HTMLTemplate --> PDFPrint
-        PDFPrint --> Verifier
-        Verifier -->|"Page Count == 1"| Discord
-        Verifier -->|"Page Count == 1"| LocalExport
-        Verifier -->|"Page Count > 1"| Discard
-    end
+**Guarantees**
+
+| Guarantee | How |
+| :--- | :--- |
+| Nothing invented | Skills only from `skills.yaml`, bullets only from `projects.yaml` and your base resume; `builder.audit()` re-checks the output |
+| One page | Playwright renders A4; a second page or any line past the margin fails the run |
+| Readable by applicant tracking systems | Text and links are extracted from the finished PDF and checked |
+| Explainable | Every resume gets a report; every watcher run gets a ranked shortlist with scores |
+| Private | Your profile, base resume, `.env`, inputs, outputs and job history are gitignored |
+
+---
+
+## Using with AI coding agents
+
+Point your agent (Claude Code, Antigravity, Cursor, Copilot, Gemini CLI) at [`context.md`](context.md) first:
+
+> *"Read context.md, then help me replace the sample candidate with my own projects, skills and experience. Don't invent any facts; ask me for them. Run ./manual.sh check after each edit."*
+
+It walks the agent through setup, the rules it must not break, and common fixes.
+
+---
+
+## Repository structure
+
+```
+run.sh, manual.sh                  entry points (help menus: ./run.sh help, ./manual.sh help)
+config/
+  skills.yaml                      skills you can claim, with evidence; topics; not_claimed  (sample)
+  projects.yaml                    project bank: headers, bullets, tags                       (sample)
+  experience.yaml                  tags for experience bullets                                (sample)
+  candidate_profile.example.yaml   copy to candidate_profile.yaml
+  companies.yaml                   Greenhouse / Lever / Ashby boards to read
+  job_search.yaml                  feeds, eligibility switches, excluded companies
+data/base_resumes/template_master.md   sample base resume (copy to base_master.md)
+templates/resume_template.html     page CSS
+examples/sample_jd.txt             a job description to try
+src/
+  main.py, manual.py               watcher and manual CLIs
+  ai_tailor/                       inventory, jd_matcher, selector, builder, doctor (check)
+  filtering/                       eligibility.py (hard rejects), fit.py (scoring)
+  scraper/                         feeds, company boards, seen-jobs state
+  renderer/                        PDF rendering, ATS read-back
+  delivery/                        Discord
+tests/                             engine tests on tests/fixtures (sample), test_config.py on your config
+docs/                              architecture, automation, design decisions
 ```
 
 ---
 
-## Quickstart
+## Troubleshooting
 
-### 1. Clone and Install Dependencies
-
-```bash
-git clone https://github.com/sharmaaaryan4012/AutoTailor.git
-cd AutoTailor
-
-# Create and activate virtual environment
-python3 -m venv .venv
-source .venv/bin/activate
-
-# Install Python requirements
-pip install -r requirements.txt
-
-# Install headless Chromium for PDF rendering
-playwright install chromium
-```
-
-### 2. Configure Environment Variables
-
-```bash
-cp .env.example .env
-```
-
-Open `.env` and set:
-- `GEMINI_API_KEY`: Get a free API key at [Google AI Studio](https://aistudio.google.com/app/apikey).
-- `DISCORD_WEBHOOK_URL`: In Discord, navigate to **Channel Settings > Integrations > Webhooks > New Webhook**.
-- *(Optional)* `RESUME_EXPORT_DIR`: Local path to copy generated PDFs into (e.g., Google Drive or Dropbox directory).
-
-### 3. Configure Candidate Profile
-
-AutoTailor decouples personal info from resume markup so private details are never committed to version control:
-
-```bash
-cp config/candidate_profile.example.yaml config/candidate_profile.yaml
-```
-
-Edit `config/candidate_profile.yaml` with your actual name, phone, email, universities, degrees, and project titles. 
-
-> [!NOTE]
-> `config/candidate_profile.yaml` is pre-configured in `.gitignore`. Your personal data will never be committed or leaked to public repositories.
-
-### 4. Run a Smoke Test (Zero API Quota Spent)
-
-Verify scraping feeds, deduplication, and regex filtering without making LLM calls or rendering PDFs:
-
-```bash
-python3 -m src.main --dry-run --limit 3
-```
-
-The console will show feeds being parsed, already-seen entries skipped, and eligible listings logged.
-
----
-
-## Customization Guide
-
-### 1. Customizing Resume Content
-AutoTailor comes out-of-the-box with two open-source starter templates:
-- `data/base_resumes/template_ai_engineer.md`
-- `data/base_resumes/template_data_science.md`
-
-To use your own work experience and projects:
-1. Copy the templates to personal base resumes:
-   ```bash
-   cp data/base_resumes/template_ai_engineer.md data/base_resumes/base_ai_engineer.md
-   cp data/base_resumes/template_data_science.md data/base_resumes/base_data_science.md
-   ```
-2. Replace bullet points with your actual accomplishments.
-3. **Keep the HTML comment anchors intact**:
-   - `<!-- ID: SKILLS_AI_ML -->` or `<!-- ID: SKILLS_ML -->` (Primary ML/AI injection targets)
-   - `<!-- ID: SKILLS_SWE -->` or `<!-- ID: SKILLS_AI_SYS -->` (Secondary SWE injection targets)
-
-> [!IMPORTANT]
-> `data/base_resumes/base_*.md` files are ignored by git. The pipeline automatically checks for `base_*.md` first, falling back to `template_*.md` if not found.
-
-### 2. Standardizing Tech Keywords
-All injected keywords are cross-referenced against `CANONICAL_KEYWORDS` in [`src/ai_tailor/patch_applier.py`](src/ai_tailor/patch_applier.py). If you frequently apply to roles requiring niche libraries, add them to the dictionary:
-
-```python
-CANONICAL_KEYWORDS["vllm"] = "vLLM"
-CANONICAL_KEYWORDS["fastapi"] = "FastAPI"
-CANONICAL_KEYWORDS["scikit-learn"] = "scikit-learn"
-```
-
-### 3. Tuning Job Sources and Search Queries
-Job feeds and filters are centrally managed in [`config/job_search.yaml`](config/job_search.yaml):
-- **Enable or Disable Feeds**: Toggle `simplify`, `speedyapply_ai`, `zapply_ds`, or `smartrecruiters`.
-- **Query Lists**: Add custom keywords for direct SmartRecruiters API queries.
-- **Max Age**: Filter out listings older than `N` days (default: 14 days).
-
-### 4. Customizing Visa and Citizenship Filters
-Regex filters in [`src/filtering/eligibility.py`](src/filtering/eligibility.py) hard-reject listings containing:
-- Security clearance terms (`top secret`, `polygraph`, `ts/sci`).
-- Explicit non-sponsorship statements (`no sponsorship now or in the future`).
-- Citizen-only mandates (`must be a u.s. citizen`).
-- Excluded companies (e.g., companies where you have already reached application limits).
-
----
-
-## Usage Modes
-
-### Mode A: Automated Multi-Source Pipeline
-Runs the complete 5-stage loop across all enabled feeds:
-
-```bash
-# Process up to 25 eligible listings
-python3 -m src.main --limit 25
-
-# Dry run: Test scraping and eligibility logic without LLM/PDF overhead
-python3 -m src.main --dry-run --limit 10
-```
-
-### Mode B: On-Demand Manual Tailoring
-Tailor a resume for any specific job description in seconds:
-
-#### Option 1: Using `manual_input.txt`
-1. Paste the job description into `manual_input.txt`.
-2. Run:
-   ```bash
-   ./manual.sh
-   ```
-
-#### Option 2: Direct CLI
-```bash
-# Direct keyword injection for AI Engineering (no LLM call)
-python3 -m src.manual -c "Anthropic" -t "AI Engineer" -k "PyTorch, Triton, vLLM, Ray" --track ai
-
-# Automated Gemini extraction from raw JD text
-python3 -m src.manual -c "DeepMind" -t "Research Scientist" --jd "We seek strong experience with JAX, PyTorch, and distributed training..."
-
-# Local PDF generation only (skip Discord alert)
-python3 -m src.manual -c "Tesla" -t "Autopilot Engineer" -k "C++, PyTorch, CUDA" --no-discord -o output.pdf
-```
-
----
-
-## Background Automation
-
-To run AutoTailor autonomously on macOS (e.g., twice daily or every few hours):
-
-1. AutoTailor includes a pre-configured shell runner: [`run.sh`](run.sh).
-2. Schedule it via macOS `launchd` or `cron`.
-3. Detailed setup instructions, sample launchd `.plist` definitions, and logging setups are documented in [`docs/automation.md`](docs/automation.md).
-
-Monitor background execution:
-```bash
-tail -f data/cron.log
-tail -f data/pipeline.log
-```
-
----
-
-## Architectural Invariants
-
-| Invariant | Implementation | Rationale |
-| :--- | :--- | :--- |
-| **0% LLM Bullet Hallucination** | LLM output schema (`ResumePatch`) is strictly read-only. Keyword injection happens via Python regex. | LLMs hallucinate frameworks and exaggerate project scopes. Technical interviewers quickly identify fabricated bullet points. |
-| **Raw HTML/CSS Rendering** | Headless Playwright Chromium prints HTML with CSS Flexbox directly to A4. | Markdown parsers break two-column alignment (e.g., title on left, date on right) and tabular layout. |
-| **Strict 1-Page Enforcement** | `pypdf` inspects page count; deletes any file with `page_count > 1`. | Multi-page resumes for entry-level / new-grad candidates get rejected by recruiters. |
-| **Air-Gapped Personal Data** | Jinja2 templates separate `candidate_profile.yaml` and `base_*.md` into `.gitignore`. | Your name, phone, email, and GPA are never leaked to public repositories. |
-
----
-
-## Troubleshooting and FAQ
-
-<details>
-<summary><strong>Playwright Error: Executable doesn't exist</strong></summary>
-
-Run the following command in your virtual environment to download the Chromium binary:
-```bash
-playwright install chromium
-```
-</details>
-
-<details>
-<summary><strong>My PDF was deleted due to overflow (>1 page)</strong></summary>
-
-AutoTailor strictly rejects multi-page resumes:
-1. Check `data/base_resumes/base_*.md` and reduce bullet point lengths.
-2. In `templates/resume_template.html`, you can slightly reduce `margin` (e.g., from `0.4in` to `0.35in`) or `font-size` (from `10.5pt` to `10pt`).
-</details>
-
-<details>
-<summary><strong>How do I add custom job boards?</strong></summary>
-
-Add a new adapter class in `src/scraper/adapters.py` inheriting standard `JobListing` dataclasses and register it in `fetch_all_sources()`.
-</details>
-
-<details>
-<summary><strong>Is my personal information protected when I push to GitHub?</strong></summary>
-
-Yes. `.gitignore` explicitly excludes:
-- `config/candidate_profile.yaml` (your personal details)
-- `data/base_resumes/base_*.md` (your personal resume bullets)
-- `.env` (your API keys and Discord webhooks)
-- `data/watch_state.json` (your seen jobs history)
-- `data/output/` and all `*.pdf` files
-</details>
+| Problem | Fix |
+| :--- | :--- |
+| `Resume inventory is inconsistent: ...` | The message names the exact entry. Fix it, then run `./manual.sh check`. |
+| A bullet "wraps to two lines" | Shorten it to about 110 characters. |
+| "spill onto page 2" | Shorten experience bullets, or use `Project Count: 2`. |
+| `'X' is not in config/skills.yaml` | Add it with evidence, but only if you really have it. |
+| Playwright `Executable doesn't exist` | `.venv/bin/python -m playwright install chromium` |
+| Watcher sends fewer than 7 | `./run.sh report` shows why. Add companies, raise `max_age_days`, or lower the fit cutoff. |
+| Good roles rejected for "sponsorship" | Set `eligibility.needs_visa_sponsorship: false` in `config/job_search.yaml`. |
+| `./run.sh status` says NOT LOADED | Load the plist ([`docs/automation.md`](docs/automation.md)). Set `AUTOTAILOR_LABEL` if you used a custom label. |
 
 ---
 
 ## License
 
-MIT License. Contributions and PRs welcome!
+MIT License. Contributions and PRs welcome.

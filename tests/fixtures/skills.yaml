@@ -1,0 +1,224 @@
+# =============================================================================
+# SAMPLE skills inventory (fictional candidate "John Doe"). Replace with your own.
+# =============================================================================
+# This is the ONLY list of skills that can ever appear on a generated resume.
+# Every skill must cite `evidence`: project IDs from config/projects.yaml, role IDs
+# from `experience_roles` below, or BASE (already claimed on your base resume).
+#
+# Fields per skill
+#   row:            which Skills line it renders on (SKILLS_LANG / SKILLS_SWE / SKILLS_AI_ML)
+#   aliases:        other spellings to find in a job description (case-insensitive)
+#   case_sensitive: true for names that are also English words (Go, R, Swift, React)
+#   evidence:       where you used it
+#
+# After editing, run: ./manual.sh check
+# =============================================================================
+
+# One ID per job on your base resume. Bullet IDs there look like <ROLE>_<n> (ACME_01).
+experience_roles: [ACME, GLOBEX, INITECH]
+
+# The three Skills lines, in order. `always` skills appear on every resume;
+# `default` fills leftover space in this order. `max_chars` keeps each line from
+# wrapping (Times New Roman 10.5pt wraps at about 88 characters).
+rows:
+  SKILLS_LANG:
+    label: Languages
+    max_chars: 84
+    always: [Python, SQL]
+    default: [Python, Java, JavaScript, SQL, C++, R]
+  SKILLS_SWE:
+    label: Software Engineering
+    max_chars: 84
+    always: [FastAPI, Docker]
+    default: [FastAPI, Docker, Git, PostgreSQL, REST APIs, CI/CD]
+  SKILLS_AI_ML:
+    label: AI & Machine Learning
+    max_chars: 84
+    always: [PyTorch, scikit-learn]
+    default: [PyTorch, scikit-learn, pandas, NumPy, XGBoost]
+
+skills:
+  # ── Languages ──────────────────────────────────────────────────────────────
+  Python:
+    row: SKILLS_LANG
+    aliases: [python3]
+    evidence: [BASE, ACME, POCKETCOACH, SIGHTLINE, NETPROBE, CHURNCAST]
+  Java:
+    row: SKILLS_LANG
+    evidence: [BASE]
+  JavaScript:
+    row: SKILLS_LANG
+    evidence: [BASE, TRAILMAP]
+  TypeScript:
+    row: SKILLS_LANG
+    evidence: [TRAILMAP]
+  SQL:
+    row: SKILLS_LANG
+    evidence: [BASE, INITECH, CHURNCAST]
+  C++:
+    row: SKILLS_LANG
+    aliases: [cpp]
+    evidence: [BASE]
+  R:
+    row: SKILLS_LANG
+    case_sensitive: true
+    aliases: [RStudio]
+    evidence: [INITECH, CHURNCAST]
+  Swift:
+    row: SKILLS_LANG
+    case_sensitive: true
+    evidence: [POCKETCOACH]
+  Go:
+    row: SKILLS_LANG
+    case_sensitive: true
+    aliases: [Golang, golang]
+    evidence: [LEDGERFLOW]
+
+  # ── Software Engineering ──────────────────────────────────────────────────
+  FastAPI:
+    row: SKILLS_SWE
+    evidence: [BASE, GLOBEX, POCKETCOACH]
+  REST APIs:
+    row: SKILLS_SWE
+    aliases: [REST, RESTful, REST API, RESTful APIs]
+    evidence: [GLOBEX, POCKETCOACH, LEDGERFLOW]
+  Docker:
+    row: SKILLS_SWE
+    aliases: [containers, containerization]
+    evidence: [BASE, GLOBEX, SIGHTLINE, LEDGERFLOW]
+  Git:
+    row: SKILLS_SWE
+    aliases: [GitHub, version control]
+    evidence: [BASE]
+  CI/CD:
+    row: SKILLS_SWE
+    aliases: [continuous integration, continuous delivery]
+    evidence: [GLOBEX]
+  PostgreSQL:
+    row: SKILLS_SWE
+    aliases: [Postgres]
+    evidence: [BASE, GLOBEX, TRAILMAP, LEDGERFLOW]
+  Redis:
+    row: SKILLS_SWE
+    evidence: [LEDGERFLOW]
+  AWS:
+    row: SKILLS_SWE
+    aliases: [Amazon Web Services, EC2, S3]
+    evidence: [LEDGERFLOW]
+  Terraform:
+    row: SKILLS_SWE
+    evidence: [LEDGERFLOW]
+  Linux:
+    row: SKILLS_SWE
+    aliases: [Unix]
+    evidence: [NETPROBE]
+  TCP/IP:
+    row: SKILLS_SWE
+    aliases: [TCP, IPv4, IPv6, network protocols]
+    evidence: [NETPROBE]
+  React:
+    row: SKILLS_SWE
+    case_sensitive: true
+    aliases: [React.js, ReactJS]
+    evidence: [GLOBEX, TRAILMAP]
+  Next.js:
+    row: SKILLS_SWE
+    aliases: [NextJS]
+    evidence: [TRAILMAP]
+  SwiftUI:
+    row: SKILLS_SWE
+    evidence: [POCKETCOACH]
+  Pydantic:
+    row: SKILLS_SWE
+    evidence: [POCKETCOACH]
+
+  # ── AI & Machine Learning ─────────────────────────────────────────────────
+  PyTorch:
+    row: SKILLS_AI_ML
+    aliases: [torch]
+    evidence: [BASE, ACME, SIGHTLINE]
+  scikit-learn:
+    row: SKILLS_AI_ML
+    aliases: [sklearn, scikit learn]
+    evidence: [BASE, CHURNCAST]
+  pandas:
+    row: SKILLS_AI_ML
+    evidence: [BASE, INITECH, CHURNCAST]
+  NumPy:
+    row: SKILLS_AI_ML
+    evidence: [SIGHTLINE]
+  XGBoost:
+    row: SKILLS_AI_ML
+    aliases: [gradient boosting, LightGBM]
+    evidence: [ACME, CHURNCAST]
+
+# =============================================================================
+# Topics: JD phrases used ONLY to score projects and pick the track.
+# They are never printed. Add your own; tag projects with them in projects.yaml.
+# =============================================================================
+topics:
+  llm:
+    aliases: [LLM, LLMs, large language model, large language models, generative AI, GenAI]
+  agents:
+    aliases: [agentic, AI agents, agent orchestration]
+  computer_vision:
+    aliases: [computer vision, image classification, object detection, image processing]
+  nlp:
+    aliases: [NLP, natural language processing, text classification]
+  deep_learning:
+    aliases: [deep learning, neural networks, neural network]
+  classical_ml:
+    aliases: [machine learning models, classification, feature engineering, model evaluation]
+  data_engineering:
+    aliases: [data pipelines, data pipeline, ETL, data engineering]
+  distributed_systems:
+    aliases: [distributed systems, backend systems, scalability, state machine, concurrency, reliability]
+  cloud:
+    aliases: [cloud, cloud infrastructure, infrastructure, microservices]
+  networking:
+    aliases: [networking, packet analysis, packets, network monitoring, latency]
+  systems_programming:
+    aliases: [systems programming, low-level, protocols, parsers]
+  frontend:
+    aliases: [frontend, front-end, web development, full-stack, full stack]
+  data_visualization:
+    aliases: [data visualization, visualization, dashboards, dashboard, maps]
+  mobile:
+    aliases: [iOS, mobile, mobile development, on-device]
+  statistics:
+    aliases: [statistics, statistical modeling, hypothesis testing, A/B testing, experimentation, regression]
+  analytics:
+    aliases: [analytics, business intelligence, Tableau, reporting, metrics, KPIs]
+  payments:
+    aliases: [payments, fintech, billing, ledger]
+  testing:
+    aliases: [testing, unit tests, test coverage]
+
+# Topics that push the track toward DATA_SCIENCE (the track only picks the certifications line).
+data_science_topics: [statistics, analytics, classical_ml]
+
+# Certifications line per track.
+certifications:
+  AI_ENGINEERING: AWS Certified Cloud Practitioner, Docker Foundations
+  DATA_SCIENCE: AWS Certified Cloud Practitioner, Google Data Analytics Certificate
+
+# Tools you do NOT claim, used only for the gap report. Never printed on the resume.
+not_claimed:
+  - Kubernetes
+  - Spark
+  - Kafka
+  - Airflow
+  - Snowflake
+  - Databricks
+  - GCP
+  - Azure
+  - TensorFlow
+  - JAX
+  - CUDA
+  - Rust
+  - Scala
+  - Kotlin
+  - Ruby
+  - Node.js
+  - GraphQL
+  - Tableau

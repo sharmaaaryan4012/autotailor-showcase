@@ -107,6 +107,7 @@ class StateManager:
             "last_run": None,
             "seen_fingerprints": {},
             "rejected_jobs": [],
+            "deliveries": [],
         }
 
     # ── Query ─────────────────────────────────────────────────────────────────
@@ -155,6 +156,27 @@ class StateManager:
                 "rejected_at": _now_iso(),
             }
         )
+
+    def record_delivery(self, url: str, title: str, company: str, fit_score: int | None = None) -> None:
+        """Log a delivered resume (used for the daily cap)."""
+        self._state.setdefault("deliveries", []).append({
+            "date": datetime.now().astimezone().date().isoformat(),   # local calendar day
+            "company": company,
+            "title": title,
+            "url": url,
+            "fit_score": fit_score,
+            "delivered_at": _now_iso(),
+        })
+        # Keep the log small: 60 days is plenty for daily caps and history.
+        cutoff = (datetime.now().astimezone().date().toordinal() - 60)
+        self._state["deliveries"] = [
+            d for d in self._state["deliveries"]
+            if datetime.fromisoformat(d["date"]).toordinal() >= cutoff
+        ]
+
+    def delivered_today(self) -> int:
+        today = datetime.now().astimezone().date().isoformat()
+        return sum(1 for d in self._state.get("deliveries", []) if d.get("date") == today)
 
     def update_last_run(self) -> None:
         self._state["last_run"] = _now_iso()

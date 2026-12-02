@@ -40,7 +40,8 @@ _RETRY_BASE_DELAY = 1.0  # seconds
 
 class ResumePatch(BaseModel):
     """
-    Read-only output schema from Gemini for job classification and keyword extraction.
+    Read-only output schema from Gemini for job classification, keyword extraction,
+    and modular project selection.
     No bullet point rewrites are performed.
     """
 
@@ -70,6 +71,10 @@ class ResumePatch(BaseModel):
             "unless the role is explicitly Systems/HPC."
         ),
     )
+    selected_projects: list[str] = Field(
+        default_factory=list,
+        description="Unused by the pipeline (projects are chosen deterministically). Leave empty.",
+    )
 
     @field_validator("extracted_keywords")
     @classmethod
@@ -83,27 +88,44 @@ class ResumePatch(BaseModel):
 # System Prompt (Classification & Keyword Extraction ONLY)
 # ---------------------------------------------------------------------------
 
-_SYSTEM_PROMPT = """\
+_DEFAULT_CANDIDATE = (
+    "an upcoming new graduate with a technical degree (no PhD) and internship experience, "
+    "targeting entry-level applied ML, AI engineering, software engineering and data science roles"
+)
+
+_PROMPT_TEMPLATE = """\
 You are an expert technical recruiter and resume analyst.
-Your job is to read the provided Job Description (JD) and perform ONLY two tasks:
+The candidate is {candidate}.
+Read the provided Job Description (JD) and perform ONLY two tasks:
 
 1. Classification & Scoring:
    - Categorize the role as AI_ENGINEERING, DATA_SCIENCE, or IRRELEVANT.
-   - Compute a fit_score (0-100) assessing suitability for a new graduate (BS Math & CS + Master in Management).
-   - SCORING RULES:
-     * Strongly prioritize core technical roles: "Machine Learning", "AI Engineer", "Research Scientist", and "Data Scientist".
-     * Apply a severe penalty (-50 points) for generic titles like "Data and Analytics", "Data Analytics", or business-oriented roles that do NOT have "Engineer" or "Scientist" attached.
-     * Hard-classify non-technical/business roles (advisors, generic business analysts, operations, sales, rotational development programs) as IRRELEVANT with fit_score < 40.
+   - Compute a fit_score (0-100) for this candidate.
+   - Classify as IRRELEVANT (fit_score < 30): non-technical or business roles, pure research roles,
+     roles that require multi-year full-time experience (2+ years, Level II, Senior, Specialist),
+     PhD-only roles, and sub-level roles (Level 0, IT support, help desk, manual QA, data collection).
 
 2. Technical Keyword Extraction:
    - Extract ONLY "Core Requirements" rather than "Nice-to-haves" or preferred qualifications.
    - Strictly adhere to this negative prompt: Do not extract hardware-level or highly specialized systems skills (e.g., CUDA, eBPF) unless the role is explicitly a Systems, Hardware, or High-Performance Computing role. For general Data Science or standard ML roles, restrict extractions to core modeling, data manipulation, and deployment frameworks (e.g., PyTorch, TensorFlow, scikit-learn, Pandas, Spark, Polars, Docker, FastAPI).
-   - Identify up to 5 key technical skills, libraries, frameworks, or tools explicitly required in the JD matching these criteria.
+   - STRICT DISCIPLINE EXCLUSION: Under NO circumstances extract generic domain, field, or discipline names (e.g., "Machine Learning", "Artificial Intelligence", "AI", "Deep Learning", "Data Science", "Data Analytics", "Software Engineering", "Computer Science", "Natural Language Processing", "Computer Vision", "Statistics", "Data Modeling").
+   - Extract ONLY concrete, granular technical tools, frameworks, libraries, systems, platforms, or programming languages explicitly required in the JD matching these criteria.
+   - Identify up to 5 key technical skills matching these criteria.
    - Do NOT rewrite or modify any resume bullets.
    - Do NOT hallucinate credentials or skills outside technical software/data domain.
 
 Return ONLY valid JSON matching the requested schema.
 """
+
+
+def _system_prompt() -> str:
+    """Build the prompt from config/candidate_profile.yaml's `llm_candidate_summary`, if set."""
+    try:
+        from src.renderer.pdf_generator import load_candidate_profile
+        summary = (load_candidate_profile() or {}).get("llm_candidate_summary") or _DEFAULT_CANDIDATE
+    except Exception:
+        summary = _DEFAULT_CANDIDATE
+    return _PROMPT_TEMPLATE.format(candidate=str(summary).strip().rstrip("."))
 
 
 # ---------------------------------------------------------------------------
@@ -183,7 +205,7 @@ def generate_patch(job_description: str) -> ResumePatch:
             model=_MODEL,
             contents=job_description,
             config=types.GenerateContentConfig(
-                system_instruction=_SYSTEM_PROMPT,
+                system_instruction=_system_prompt(),
                 response_mime_type="application/json",
                 response_json_schema=ResumePatch.model_json_schema(),
                 temperature=0.1,
@@ -209,7 +231,7 @@ def generate_patch(job_description: str) -> ResumePatch:
         ) from exc
 
     logger.info(
-        "Classification complete — track=%s fit=%d keywords=%s",
-        patch.track, patch.fit_score, patch.extracted_keywords,
+        "Classification complete — track=%s fit=%d keywords=%s projects=%s",
+        patch.track, patch.fit_score, patch.extracted_keywords, patch.selected_projects,
     )
     return patch

@@ -1,33 +1,26 @@
 """
 src/manual.py
 -------------
-Manual / on-demand resume tailoring and delivery CLI.
+Manual, on-demand resume tailoring.
 
-Allows tailoring a resume directly for a specific job without running the
-full automated scraper loop.
+The resume is built deterministically (no LLM):
+  config/skills.yaml + config/projects.yaml  ->  jd_matcher  ->  selector  ->  builder  ->  PDF
 
-Supports:
-  1. Reading from an input file (e.g. manual_input.txt or --from-file)
-  2. Automatic extraction of Company & Title from raw JD text via Gemini
-  3. Direct keyword injection (e.g., --keywords "PyTorch, CUDA, Triton, TensorRT")
-  4. Full JD extraction via Gemini (e.g., --jd "..." or --jd-file path/to/jd.txt)
-  5. Combined mode: Provide both JD and extra custom keywords
-  6. Track override (--track AI_ENGINEERING or DATA_SCIENCE)
-  7. Deterministic Playwright PDF rendering (strict 1-page check)
-  8. Discord webhook delivery with rich embed & PDF attachment
+You can pin exactly what you want:
+  Projects: Sightline, LEDGERFLOW  (1 to 3 projects, IDs or names; the rest are auto-picked)
+  Skills:   Swift, PyTorch, Go     (must be in config/skills.yaml; pinned skills go first)
+  Exclude Projects / Exclude Skills: keep these off this resume
+
+The only optional LLM call fills in Company/Role when those headers are blank, and
+those values are used only for the file name and the Discord message. Pass --no-llm
+to skip it.
 
 Examples:
-  # Simplest: Just paste JD into manual_input.txt and run:
-  ./manual.sh
-
-  # Quick keyword injection for AI Engineering:
-  python -m src.manual -c "Anthropic" -t "Research Engineer" -k "PyTorch, Triton, vLLM, CUDA, Ray" --track ai
-
-  # Provide JD text and let Gemini classify & extract:
-  python -m src.manual -c "DeepMind" -t "Research Scientist" --jd "We seek experience in JAX, Haiku, reinforcement learning..."
-
-  # Read JD from a text file:
-  python -m src.manual --from-file manual_input.txt
+  ./manual.sh                                    # reads manual_input.txt
+  ./manual.sh --dry-run                          # show picks and reasons, no PDF
+  python -m src.manual --list                    # valid project IDs and skills
+  python -m src.manual --batch jobs/ --no-discord  # one PDF + report per .txt in jobs/
+  python -m src.manual -c Anthropic -t "Software Engineer" --jd-file jd.txt --projects sightline,ledgerflow
 """
 
 from __future__ import annotations
@@ -45,8 +38,6 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 load_dotenv()
-
-# Prevent sockets from hanging indefinitely
 socket.setdefaulttimeout(45.0)
 
 logging.basicConfig(
@@ -56,38 +47,44 @@ logging.basicConfig(
 )
 logger = logging.getLogger("manual_tailor")
 
-from src.ai_tailor.patch_applier import apply_patch
-from src.renderer.pdf_generator import render_to_pdf
-from src.delivery.discord_webhook import send_alert
-
-def get_base_resume_path(track: str) -> Path:
-    """
-    Resolve base resume path for a track.
-    Prefers user's personal base resume (e.g. data/base_resumes/base_ai_engineer.md)
-    if present; otherwise falls back to the open-source template
-    (e.g. data/base_resumes/template_ai_engineer.md).
-    """
-    track_key = "ai_engineer" if "AI" in track.upper() else "data_science"
-    personal = Path(f"data/base_resumes/base_{track_key}.md")
-    if personal.exists():
-        return personal
-    template = Path(f"data/base_resumes/template_{track_key}.md")
-    if template.exists():
-        return template
-    return personal
+from src.ai_tailor.builder import BuildError, build_resume, format_report
+from src.ai_tailor.inventory import InventoryError, default_inventory
+from src.ai_tailor.selector import SelectionError, plan_resume
 
 _OUTPUT_DIR = Path("data/output")
+DEFAULT_LOCATION = "Remote / Flexible"
+
+# Header keys accepted at the top of manual_input.txt (case-insensitive).
+_HEADER_KEYS = {
+    "company": "company",
+    "role": "title", "title": "title", "position": "title",
+    "projects": "projects", "project": "projects",
+    "skills": "skills", "keywords": "skills",
+    "project count": "project_count", "count": "project_count",
+    "order": "order", "project order": "order",
+    "exclude projects": "exclude_projects", "exclude project": "exclude_projects",
+    "exclude skills": "exclude_skills", "exclude skill": "exclude_skills",
+    "track": "track",
+    "url": "url", "link": "url",
+    "location": "location",
+}
+_HEADER_RE = re.compile(r"^(" + "|".join(sorted(_HEADER_KEYS, key=len, reverse=True)) + r")\s*:\s*(.*)$", re.I)
 
 
-def _normalize_track(raw_track: str | None) -> str | None:
-    if not raw_track:
-        return None
-    cleaned = raw_track.strip().upper()
-    if cleaned in ("AI", "AI_ENGINEERING", "AI_ENG", "SWE_ML", "ML"):
-        return "AI_ENGINEERING"
-    if cleaned in ("DS", "DATA_SCIENCE", "DATA", "ANALYTICS"):
-        return "DATA_SCIENCE"
-    return cleaned
+_INLINE_META_RE = re.compile(r"^[#*_\s-]*(company|role|job title|title|position)[*_\s]*:[*_\s]*(.+?)\s*$", re.I)
+
+
+def get_base_resume_path() -> Path:
+    personal = Path("data/base_resumes/base_master.md")
+    if personal.exists():
+        return personal
+    return Path("data/base_resumes/template_master.md")
+
+
+def _split_list(value: str | None) -> list[str]:
+    if not value:
+        return []
+    return [v.strip() for v in re.split(r"[,;]", value) if v.strip()]
 
 
 def _safe_filename(company: str, title: str) -> str:
@@ -99,7 +96,7 @@ def _safe_filename(company: str, title: str) -> str:
 
 
 def infer_company_and_title(jd_text: str) -> tuple[str, str]:
-    """Use Gemini to quickly infer the company name and job title from raw JD text."""
+    """Optional Gemini call to name the file. Never affects resume content."""
     try:
         from google import genai
         from google.genai import types
@@ -113,10 +110,7 @@ def infer_company_and_title(jd_text: str) -> tuple[str, str]:
         if not api_key:
             return "Company", "Job Role"
 
-        client = genai.Client(
-            api_key=api_key,
-            http_options=types.HttpOptions(timeout=20000),
-        )
+        client = genai.Client(api_key=api_key, http_options=types.HttpOptions(timeout=20000))
         resp = client.models.generate_content(
             model="gemini-3.5-flash-lite",
             contents=jd_text[:4000],
@@ -133,328 +127,323 @@ def infer_company_and_title(jd_text: str) -> tuple[str, str]:
         res = json.loads(resp.text)
         comp = res.get("company", "").strip() or "Company"
         title = res.get("title", "").strip() or "Job Role"
-        logger.info("Inferred from JD: Company='%s', Title='%s'", comp, title)
+        logger.info("Inferred from JD (file name only): Company='%s', Title='%s'", comp, title)
         return comp, title
     except Exception as exc:
         logger.warning("Could not infer company/title via Gemini: %s. Using default names.", exc)
         return "Company", "Job Role"
 
 
-def parse_input_file(path: Path) -> dict:
+def parse_input_text(raw_text: str) -> dict:
     """
-    Parse an input text file containing either:
-      1. A header block (Company:, Role:, Keywords:, Track:, URL:) followed by --- and the JD
-      2. Or raw job description text pasted directly from the web.
+    Parse manual input: optional 'Key: value' headers, then the JD.
+    Headers end at a '---' line, or at the first line that isn't a header.
     """
-    if not path.exists():
-        raise FileNotFoundError(f"Input file not found: {path.resolve()}")
-
-    raw_text = path.read_text(encoding="utf-8").strip()
-    if not raw_text:
-        raise ValueError(
-            f"Input file '{path.name}' is empty. Please paste a job description into it."
-        )
-
-    data = {
-        "company": None,
-        "title": None,
-        "keywords": [],
-        "track": None,
-        "url": None,
-        "location": "Remote / Flexible",
-        "jd_text": "",
+    raw_text = raw_text.strip()
+    data: dict = {
+        "company": None, "title": None, "projects": [], "skills": [], "project_count": None, "order": None,
+        "exclude_projects": [], "exclude_skills": [],
+        "track": None, "url": None, "location": DEFAULT_LOCATION, "jd_text": "",
     }
 
-    # Split on markdown divider if present
     parts = re.split(r"^---+\s*$", raw_text, maxsplit=1, flags=re.MULTILINE)
     if len(parts) == 2:
-        header_text = parts[0]
-        body_text = parts[1].strip()
+        header_lines, body = parts[0].splitlines(), parts[1]
     else:
-        # Check if first lines look like headers
-        header_lines = []
-        body_lines = []
-        in_header = True
+        header_lines, body_lines, in_header = [], [], True
         for line in raw_text.splitlines():
             clean = line.strip()
             if in_header and (clean.startswith("#") or not clean):
                 continue
-            if in_header and re.match(r"^(company|role|title|keywords|skills|track|url|link|location)\s*:", clean, re.IGNORECASE):
+            if in_header and _HEADER_RE.match(clean):
                 header_lines.append(clean)
             else:
                 in_header = False
                 body_lines.append(line)
-        header_text = "\n".join(header_lines)
-        body_text = "\n".join(body_lines).strip()
-        if not body_text:
-            body_text = raw_text
+        body = "\n".join(body_lines)
 
-    # Parse headers if present
-    for line in header_text.splitlines():
+    for line in header_lines:
         line = line.strip()
         if not line or line.startswith("#"):
             continue
-        m = re.match(
-            r"^(company|role|title|position|keywords|skills|track|url|link|location)\s*:\s*(.*)$",
-            line,
-            re.IGNORECASE,
-        )
+        m = _HEADER_RE.match(line)
+        if not m:
+            continue
+        key = _HEADER_KEYS[m.group(1).lower()]
+        val = m.group(2).strip()
+        if not val:
+            continue
+        if key in ("projects", "skills", "exclude_projects", "exclude_skills"):
+            data[key].extend(_split_list(val))
+        elif key == "project_count":
+            if val not in ("2", "3"):
+                raise ValueError(f"Project count must be 2 or 3, got '{val}'")
+            data[key] = int(val)
+        else:
+            data[key] = val
+
+    body = body.strip()
+    if body.startswith("[Paste job description"):
+        body = ""
+    data["jd_text"] = body
+
+    # Pasted JDs often say "**Company:** X" / "Role: Y" near the top; use those before any LLM.
+    for line in body.splitlines()[:40]:
+        m = _INLINE_META_RE.match(line.strip())
         if m:
-            key = m.group(1).lower()
-            val = m.group(2).strip()
-            if not val:
-                continue
-            if key == "company":
-                data["company"] = val
-            elif key in ("role", "title", "position"):
-                data["title"] = val
-            elif key in ("keywords", "skills"):
-                data["keywords"] = [k.strip() for k in val.split(",") if k.strip()]
-            elif key == "track":
-                data["track"] = val
-            elif key in ("url", "link"):
-                data["url"] = val
-            elif key == "location":
-                data["location"] = val
-
-    data["jd_text"] = body_text or raw_text
-
-    # If company or title still missing, use Gemini to automatically infer from the JD text
-    if not data["company"] or not data["title"]:
-        logger.info("Company/Title not specified in headers; analyzing JD text with Gemini...")
-        inferred_comp, inferred_title = infer_company_and_title(data["jd_text"])
-        data["company"] = data["company"] or inferred_comp
-        data["title"] = data["title"] or inferred_title
-
+            key = "company" if m.group(1).lower() == "company" else "title"
+            data[key] = data[key] or m.group(2).strip(" *_")
     return data
+
+
+def parse_input_file(path: Path) -> dict:
+    if not path.exists():
+        raise FileNotFoundError(f"Input file not found: {path.resolve()}")
+    text = path.read_text(encoding="utf-8")
+    if not text.strip():
+        raise ValueError(f"Input file '{path.name}' is empty. Paste a job description into it.")
+    return parse_input_text(text)
 
 
 def tailor_manual(
     company: str,
     title: str,
     jd_text: str | None = None,
-    keywords: list[str] | None = None,
+    projects: list[str] | None = None,
+    skills: list[str] | None = None,
+    project_count: int | None = None,
+    order: str | None = None,
+    exclude_projects: list[str] | None = None,
+    exclude_skills: list[str] | None = None,
     track: str | None = None,
     apply_url: str | None = None,
-    location: str | None = "Remote / Flexible",
+    location: str | None = DEFAULT_LOCATION,
     deliver_discord: bool = True,
     output_path: str | None = None,
-) -> Path:
-    """
-    Manually tailor and render a 1-page ATS resume, with optional Discord delivery.
-    """
-    logger.info("============================================================")
-    logger.info("Manual Tailoring: %s — %s", company, title)
-    logger.info("============================================================")
+    dry_run: bool = False,
+) -> Path | None:
+    inv = default_inventory()
+    plan = plan_resume(
+        inv,
+        jd_text=jd_text,
+        project_pins=projects,
+        skill_pins=skills,
+        track=track,
+        title=title,
+        project_count=project_count,
+        order=order or "relevance",
+        strict=True,
+        exclude_projects=exclude_projects,
+        exclude_skills=exclude_skills,
+    )
+    base_path = get_base_resume_path()
+    if not base_path.exists():
+        raise FileNotFoundError(f"Base resume not found at {base_path}")
+    content = build_resume(base_path.read_text(encoding="utf-8"), plan, inv)
+    report = format_report(plan, inv, company, title)
 
-    resolved_track = _normalize_track(track)
-    injected_keywords: list[str] = [k.strip() for k in (keywords or []) if k and k.strip()]
-    fit_score = 100
-    reasoning = "Manual on-demand tailoring"
+    print("\n" + report)
+    if dry_run:
+        print("[Dry run] No PDF rendered.")
+        return None
 
-    # If JD is provided, run Gemini for classification / keyword extraction
-    if jd_text and jd_text.strip():
-        logger.info("Analyzing job description with Gemini...")
-        from src.ai_tailor.gemini_client import generate_patch
+    from src.renderer.pdf_generator import render_to_pdf
 
-        patch = generate_patch(jd_text)
-        logger.info(
-            "Gemini assessment: track=%s, fit_score=%d, extracted_keywords=%s",
-            patch.track, patch.fit_score, patch.extracted_keywords,
-        )
-
-        if not resolved_track:
-            resolved_track = patch.track if patch.track != "IRRELEVANT" else "AI_ENGINEERING"
-        fit_score = patch.fit_score
-
-        # Combine explicit keywords with Gemini's extracted keywords (deduped, preserving order)
-        seen_lower = {k.lower() for k in injected_keywords}
-        for kw in patch.extracted_keywords:
-            if kw.lower() not in seen_lower:
-                injected_keywords.append(kw)
-                seen_lower.add(kw.lower())
-
-        reasoning = f"Gemini Fit {fit_score}/100 · Keywords: {', '.join(injected_keywords)}"
-
-    # Default to AI_ENGINEERING if track still undetermined
-    if not resolved_track:
-        resolved_track = "AI_ENGINEERING"
-        logger.info("Track unspecified; defaulting to AI_ENGINEERING")
-
-    base_resume_path = get_base_resume_path(resolved_track)
-    if not base_resume_path.exists():
-        raise FileNotFoundError(
-            f"Base resume for track '{resolved_track}' not found at {base_resume_path}"
-        )
-
-    logger.info("Target resume: %s", base_resume_path)
-    logger.info("Keywords to inject: %s", injected_keywords or ["(none)"])
-
-    # 1. Apply deterministic patch
-    patched_content = apply_patch(str(base_resume_path), injected_keywords)
-
-    # 2. Render to single-page PDF
     _OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-    if output_path:
-        dest_pdf = Path(output_path)
-    else:
-        dest_pdf = _OUTPUT_DIR / f"{_safe_filename(company, title)}.pdf"
-
+    dest_pdf = Path(output_path) if output_path else _OUTPUT_DIR / f"{_safe_filename(company, title)}.pdf"
     logger.info("Rendering PDF to: %s", dest_pdf)
-    success = render_to_pdf(patched_content, str(dest_pdf))
-    if not success:
-        raise RuntimeError(
-            f"PDF rendering failed or exceeded 1 page constraint for {dest_pdf.name}!"
-        )
+    if not render_to_pdf(content, str(dest_pdf)):
+        raise RuntimeError(f"PDF rendering failed or went over 1 page for {dest_pdf.name}")
 
-    logger.info("✓ PDF successfully generated and validated (strictly 1 page).")
+    ats_problems = run_ats_check(dest_pdf, content, plan, inv)
+    if ats_problems:
+        logger.warning("ATS read-back found problems: %s", "; ".join(ats_problems))
+        report += "\nATS read-back: PROBLEMS\n" + "\n".join(f"  - {p}" for p in ats_problems) + "\n"
+    else:
+        logger.info("ATS read-back OK: every skill, project name and link is readable.")
+        report += "\nATS read-back: every skill, project name and link is readable.\n"
+    dest_pdf.with_suffix(".report.txt").write_text(report, encoding="utf-8")
+    logger.info("PDF validated (1 page). Report: %s", dest_pdf.with_suffix(".report.txt"))
 
-    # 3. Deliver to Discord
     webhook_url = os.getenv("DISCORD_WEBHOOK_URL", "")
     if deliver_discord and webhook_url:
-        logger.info("Dispatching to Discord...")
-        job_meta = {
-            "company":   company,
-            "title":     title,
-            "location":  location or "Remote",
-            "apply_url": apply_url or "",
-            "track":     resolved_track,
-            "fit_score": fit_score,
-            "reasoning": reasoning,
-        }
-        delivered = send_alert(job_meta, str(dest_pdf), webhook_url)
-        if delivered:
-            logger.info("✓ Discord notification delivered with PDF attachment!")
-        else:
-            logger.warning("Discord delivery failed (PDF still preserved locally).")
-    elif deliver_discord and not webhook_url:
-        logger.warning("DISCORD_WEBHOOK_URL not set — skipped Discord dispatch.")
+        from src.delivery.discord_webhook import send_alert
 
+        summary = (
+            "Projects: " + ", ".join(c.id for c in plan.projects)
+            + " · JD skills: " + (", ".join(sorted(plan.match.skills)) or "none")
+        )
+        job_meta = {
+            "company": company,
+            "title": title,
+            "location": location or "Remote",
+            "apply_url": apply_url or "",
+            "track": plan.track,
+            "fit_score": 100,
+            "reasoning": f"Manual run · {summary}",
+        }
+        if send_alert(job_meta, str(dest_pdf), webhook_url):
+            logger.info("Discord notification delivered with PDF attachment.")
+        else:
+            logger.warning("Discord delivery failed (PDF still saved locally).")
+    elif deliver_discord:
+        logger.warning("DISCORD_WEBHOOK_URL not set; skipped Discord.")
     return dest_pdf
 
 
-# ── CLI Interface ─────────────────────────────────────────────────────────────
+def run_ats_check(pdf_path: Path, content: str, plan, inv) -> list[str]:
+    """Read the PDF back as an ATS would and confirm the tailored parts survived."""
+    from src.renderer.ats_check import check_pdf
 
-def _parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        description="AutoTailor Manual: On-demand resume tailoring & delivery"
-    )
-    parser.add_argument(
-        "--from-file",
-        nargs="?",
-        const="manual_input.txt",
-        help="Path to file containing JD and optional headers (default: manual_input.txt)",
-    )
-    parser.add_argument(
-        "-c", "--company",
-        help="Company name (e.g. 'Apple', 'Meta', 'OpenAI')",
-    )
-    parser.add_argument(
-        "-t", "--title",
-        help="Job role title (e.g. 'AI Engineer', 'Research Scientist')",
-    )
-    parser.add_argument(
-        "-k", "--keywords",
-        help="Comma-separated keywords to inject (e.g. 'PyTorch, CUDA, Triton, vLLM')",
-    )
-    parser.add_argument(
-        "--track",
-        choices=["ai", "ds", "AI_ENGINEERING", "DATA_SCIENCE"],
-        help="Resume track override (ai / ds / AI_ENGINEERING / DATA_SCIENCE)",
-    )
-    parser.add_argument(
-        "--jd",
-        help="Raw text of the job description for automated Gemini extraction",
-    )
-    parser.add_argument(
-        "--jd-file",
-        type=Path,
-        help="Path to a text file containing the job description",
-    )
-    parser.add_argument(
-        "--url",
-        help="Direct apply URL for Discord embed",
-    )
-    parser.add_argument(
-        "--location",
-        default="Remote / Flexible",
-        help="Location string (default: 'Remote / Flexible')",
-    )
-    parser.add_argument(
-        "--no-discord",
-        action="store_true",
-        help="Generate local PDF only without posting to Discord",
-    )
-    parser.add_argument(
-        "-o", "--output",
-        help="Custom output PDF path",
-    )
-    return parser.parse_args()
+    expected = [c.name for row in plan.skills.values() for c in row]
+    expected += [inv.projects[c.id].display_name for c in plan.projects]
+    links = [h for h in re.findall(r'href="([^"]+)"', content) if "{{" not in h and "{%" not in h]
+    return check_pdf(pdf_path, expected, links)
 
 
-def main():
-    args = _parse_args()
+def print_inventory() -> None:
+    inv = default_inventory()
+    print("Projects (use the ID or the name in 'Projects:'):")
+    for pid in inv.priority:
+        p = inv.projects[pid]
+        print(f"  {pid:<14} {p.display_name:<36} {', '.join(p.skills)}")
+    print("\nSkills (use in 'Skills:'; aliases work too):")
+    for rid, row in inv.rows.items():
+        names = [s.name for s in inv.skills.values() if s.row == rid]
+        print(f"  {row.label}: {', '.join(names)}")
+    print("\nTo add a skill, put it in config/skills.yaml with the project or job that backs it up.")
 
-    # Mode 1: --from-file (or default manual_input.txt if no flags supplied)
-    if args.from_file or (not args.company and not args.title and not args.jd and not args.jd_file):
+
+# ── CLI ──────────────────────────────────────────────────────────────────────
+
+def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="AutoTailor manual: deterministic resume tailoring")
+    parser.add_argument("--from-file", nargs="?", const="manual_input.txt",
+                        help="Input file with headers and JD (default: manual_input.txt)")
+    parser.add_argument("-c", "--company", help="Company name")
+    parser.add_argument("-t", "--title", help="Job title")
+    parser.add_argument("-p", "--projects", help="Comma-separated projects to pin (IDs or names), 1 to 3")
+    parser.add_argument("-s", "--skills", "-k", "--keywords", dest="skills",
+                        help="Comma-separated skills to pin (must be in config/skills.yaml)")
+    parser.add_argument("--order", choices=["relevance", "recent"],
+                        help="Project order: relevance (best match first, default) or recent (newest first)")
+    parser.add_argument("--exclude-projects", help="Comma-separated projects to keep off the resume")
+    parser.add_argument("--exclude-skills", help="Comma-separated skills to keep off the resume")
+    parser.add_argument("--batch", type=Path, metavar="DIR",
+                        help="Tailor every .txt file in DIR (same format as manual_input.txt)")
+    parser.add_argument("--project-count", type=int, choices=[2, 3],
+                        help="Force 2 projects (4+4 bullets) or 3 (4+3+2, the default)")
+    parser.add_argument("--track", choices=["ai", "ds", "AI_ENGINEERING", "DATA_SCIENCE"],
+                        help="Track (only changes the certifications line)")
+    parser.add_argument("--jd", help="Job description text")
+    parser.add_argument("--jd-file", type=Path, help="File containing the job description")
+    parser.add_argument("--url", help="Apply URL for the Discord message")
+    parser.add_argument("--location", help="Location for the Discord message")
+    parser.add_argument("--no-discord", action="store_true", help="Don't post to Discord")
+    parser.add_argument("--no-llm", action="store_true", help="Never call Gemini, even to name the file")
+    parser.add_argument("--dry-run", action="store_true", help="Print picks and reasons without rendering")
+    parser.add_argument("--list", action="store_true", help="List valid project IDs and skills, then exit")
+    parser.add_argument("-o", "--output", help="Custom output PDF path")
+    return parser.parse_args(argv)
+
+
+def _run_one(parsed: dict, args: argparse.Namespace, output_path: str | None) -> Path | None:
+    """Merge CLI flags with parsed input and tailor one resume."""
+    company = args.company or parsed["company"]
+    title = args.title or parsed["title"]
+    jd_text = parsed["jd_text"]
+    if args.jd:
+        jd_text = args.jd
+    if args.jd_file:
+        if not args.jd_file.exists():
+            raise ValueError(f"JD file not found: {args.jd_file}")
+        jd_text = args.jd_file.read_text(encoding="utf-8")
+    merge = lambda flag, key: list(dict.fromkeys(_split_list(flag) + parsed[key]))
+    projects = merge(args.projects, "projects")
+    skills = merge(args.skills, "skills")
+
+    if not jd_text.strip() and not projects and not skills:
+        print("[AutoTailor] No job description and nothing pinned; building the default resume.")
+
+    if (not company or not title) and jd_text.strip() and not args.no_llm:
+        inferred_company, inferred_title = infer_company_and_title(jd_text)
+        company = company or inferred_company
+        title = title or inferred_title
+
+    return tailor_manual(
+        company=company or "Company",
+        title=title or "Job Role",
+        jd_text=jd_text,
+        projects=projects,
+        skills=skills,
+        project_count=args.project_count or parsed["project_count"],
+        order=args.order or parsed["order"],
+        exclude_projects=merge(args.exclude_projects, "exclude_projects"),
+        exclude_skills=merge(args.exclude_skills, "exclude_skills"),
+        track=args.track or parsed["track"],
+        apply_url=args.url or parsed["url"],
+        location=args.location or parsed["location"],
+        deliver_discord=not args.no_discord and not args.dry_run,
+        output_path=output_path,
+        dry_run=args.dry_run,
+    )
+
+
+def _run_batch(args: argparse.Namespace) -> None:
+    folder = args.batch
+    files = sorted(p for p in folder.glob("*.txt") if p.is_file()) if folder.is_dir() else []
+    if not files:
+        print(f"[AutoTailor] No .txt files found in {folder}", file=sys.stderr)
+        sys.exit(1)
+    results: list[tuple[str, str]] = []
+    for f in files:
+        print(f"\n========== {f.name} ==========")
+        try:
+            pdf = _run_one(parse_input_file(f), args, None)
+            results.append((f.name, str(pdf) if pdf else "dry run"))
+        except Exception as exc:  # keep going; report at the end
+            logger.error("%s failed: %s", f.name, exc)
+            results.append((f.name, f"FAILED: {exc}".splitlines()[0]))
+    print("\nBatch summary:")
+    for name, outcome in results:
+        print(f"  {name:<40} {outcome}")
+    if any(o.startswith("FAILED") for _, o in results):
+        sys.exit(2)
+
+
+def main(argv: list[str] | None = None) -> None:
+    args = _parse_args(argv)
+    if args.list:
+        print_inventory()
+        return
+    if args.batch:
+        if args.output:
+            print("--output can't be used with --batch", file=sys.stderr)
+            sys.exit(1)
+        _run_batch(args)
+        return
+
+    use_file = args.from_file or not (args.company or args.title or args.jd or args.jd_file)
+    if use_file:
         file_path = Path(args.from_file or "manual_input.txt")
         if not file_path.exists():
-            print(
-                f"[AutoTailor] Error: Input file '{file_path}' not found.\n"
-                f"Please paste the job description into '{file_path}' and run ./manual.sh again.",
-                file=sys.stderr,
-            )
+            print(f"[AutoTailor] Input file '{file_path}' not found. Paste a job description into it "
+                  f"and run ./manual.sh again.", file=sys.stderr)
             sys.exit(1)
-
         parsed = parse_input_file(file_path)
-
-        # Allow CLI flags to override file headers
-        company = args.company or parsed["company"]
-        title = args.title or parsed["title"]
-        track = args.track or parsed["track"]
-        url = args.url or parsed["url"]
-        location = args.location if args.location != "Remote / Flexible" else parsed["location"]
-        jd_text = parsed["jd_text"]
-
-        # Merge keywords
-        cli_kws = [k.strip() for k in args.keywords.split(",")] if args.keywords else []
-        combined_kws = list(dict.fromkeys(cli_kws + parsed["keywords"]))
-
     else:
-        # Mode 2: Explicit command line flags
-        if not args.company or not args.title:
-            print("Error: Either provide --from-file OR both -c/--company and -t/--title", file=sys.stderr)
-            sys.exit(1)
-
-        company = args.company
-        title = args.title
-        track = args.track
-        url = args.url
-        location = args.location
-        combined_kws = [k.strip() for k in args.keywords.split(",")] if args.keywords else None
-        jd_text = args.jd
-        if args.jd_file:
-            if not args.jd_file.exists():
-                print(f"Error: JD file not found: {args.jd_file}", file=sys.stderr)
-                sys.exit(1)
-            jd_text = args.jd_file.read_text(encoding="utf-8")
+        parsed = parse_input_text("")
 
     try:
-        pdf_path = tailor_manual(
-            company=company,
-            title=title,
-            jd_text=jd_text,
-            keywords=combined_kws,
-            track=track,
-            apply_url=url,
-            location=location,
-            deliver_discord=not args.no_discord,
-            output_path=args.output,
-        )
-        print(f"\n[Success] Tailored resume written to: {pdf_path.resolve()}")
+        pdf_path = _run_one(parsed, args, args.output)
+    except (SelectionError, InventoryError, BuildError, ValueError) as exc:
+        print(f"\n[AutoTailor] {exc}", file=sys.stderr)
+        sys.exit(2)
     except Exception as exc:
         logger.error("Tailoring failed: %s", exc, exc_info=True)
         sys.exit(1)
+    if pdf_path:
+        print(f"\n[Success] Resume written to: {pdf_path.resolve()}")
 
 
 if __name__ == "__main__":

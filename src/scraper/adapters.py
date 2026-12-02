@@ -49,6 +49,8 @@ from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 import requests
 import yaml
 
+from src.filtering.eligibility import check_title_ineligibility, is_us_location
+
 logger = logging.getLogger(__name__)
 
 # ── Constants ──────────────────────────────────────────────────────────────────
@@ -253,6 +255,10 @@ class SimplifyNewGradAdapter:
                 continue
 
             title = _STRIP_EMOJI.sub("", raw_title).strip()
+            bad_title = check_title_ineligibility(title)
+            if bad_title:
+                logger.debug("Skipping ineligible title (%s): %s @ %s", bad_title["label"], title, company)
+                continue
 
             # ── Cell 2: Location ──────────────────────────────────────────────
             location = _extract_location(cells[2])
@@ -261,6 +267,11 @@ class SimplifyNewGradAdapter:
             apply_url = _extract_first_href(cells[3]) or ""
             if not apply_url:
                 logger.debug("No apply URL found for %s @ %s — skipping", title, company)
+                continue
+
+            # Enforce US-only locations
+            if not is_us_location(location, apply_url):
+                logger.debug("Skipping non-US listing (%s): %s @ %s", location, title, company)
                 continue
 
             # ── Cell 4: Age ────────────────────────────────────────────────────
@@ -282,15 +293,12 @@ class SimplifyNewGradAdapter:
     def _is_too_old(self, age_label: str) -> bool:
         """
         Return True if the age label indicates the listing is older than
-        max_age_days. The README uses labels like "2d", "5d", "30d+".
+        max_age_days. Handles days ('5d'), weeks ('2w'), months ('1mo', '2mo'), etc.
         """
-        if not age_label:
+        age_days = _parse_age_days(age_label)
+        if age_days is None:
             return False
-        m = re.match(r"(\d+)d", age_label)
-        if not m:
-            return False
-        days = int(m.group(1))
-        return days > self.max_age_days
+        return age_days > self.max_age_days
 
 
 # ── Shared age, URL, and text helpers ──────────────────────────────────────────
@@ -304,14 +312,17 @@ _SR_SENIOR_OR_NONTECH_RE = re.compile(
     r"architect|fellow|distinguished|advisor|analyst|consultant|supervisor|"
     r"coordinator|specialist|recruiter|sales|operator|mechanic|nursing|nurse|"
     r"therapist|technician|clinical|elisa|agronomic|molecular|toxicology|"
-    r"pharmacology|polymer|nucleic|iii|iv|v)\b|\b\d+\+\s*years?\b",
+    r"pharmacology|polymer|nucleic|ii|iii|iv|v)\b|"
+    r"\b(?:level\s*[2-9]|l[2-9]|ic[3-9])\b|"
+    r"\b(?:swe|sde|engineer|developer|scientist|specialist)\s*[2-9]\b|"
+    r"\b(?:research\s+scientist|applied\s+scientist|researcher|research\s+fellow|post[\s\-]?doc\w*)\b|"
+    r"\b\d+\+\s*years?\b",
     re.IGNORECASE,
 )
 
 _SR_RELEVANT_TITLE_RE = re.compile(
-    r"\b(?:machine learning|artificial intelligence|ai|data scien\w*|"
-    r"research scientist|applied scientist|ml|mlops|llm|deep learning|"
-    r"nlp|computer vision|research engineer)\b|"
+    r"\b(?:machine learning(?:\s+engineer)?|artificial intelligence|ai(?:\s+engineer)?|data scien\w*|"
+    r"ml(?:\s+engineer)?|mlops|llm|deep learning|nlp|computer vision)\b|"
     r"(?:software engineer|software developer).*?\b(?:new grad|graduate|entry|junior|university|i|1)\b",
     re.IGNORECASE,
 )
@@ -454,6 +465,55 @@ def fetch_smartrecruiters_text(details_url: str, timeout: int = 15) -> str:
     return "\n".join(parts).strip()
 
 
+def fetch_workable_text(details_url: str, timeout: int = 15) -> str:
+    """
+    Fetch clean full job description text directly from Workable's Public Posting API
+    (e.g., https://apply.workable.com/api/v2/accounts/raydar/jobs/{shortcode})
+    without launching Playwright.
+    """
+    if not details_url:
+        return ""
+    try:
+        resp = requests.get(details_url, timeout=timeout, headers={"User-Agent": "Mozilla/5.0"})
+        resp.raise_for_status()
+        data = resp.json()
+    except Exception as exc:
+        logger.warning("Workable detail fetch failed (%s): %s", details_url, exc)
+        return ""
+
+    parts: list[str] = []
+    title = data.get("title") or ""
+    account = (
+        details_url.split("/accounts/")[1].split("/")[0].capitalize()
+        if "/accounts/" in details_url
+        else "Company"
+    )
+    loc = data.get("location") or {}
+    loc_parts = [p for p in (loc.get("city"), loc.get("region"), loc.get("country")) if p]
+    loc_str = ", ".join(loc_parts)
+    workplace = data.get("workplace") or ""
+
+    if title:
+        parts.append(f"{title} at {account}")
+    if loc_str:
+        wp_suffix = f" ({workplace})" if workplace else ""
+        parts.append(f"Location: {loc_str}{wp_suffix}")
+
+    for sec_key, sec_label in [
+        ("description", "Job Description"),
+        ("requirements", "Requirements"),
+        ("benefits", "Benefits"),
+    ]:
+        html_val = data.get(sec_key) or ""
+        if html_val:
+            txt = html_lib.unescape(re.sub(r"<[^>]+>", "\n", html_val))
+            txt = re.sub(r"\n{3,}", "\n\n", txt).strip()
+            if txt:
+                parts.append(f"\n## {sec_label}\n{txt}")
+
+    return "\n".join(parts).strip()
+
+
 # ── SpeedyApply AI New Grad Adapter ────────────────────────────────────────────
 
 _SPEEDYAPPLY_USA_URL = (
@@ -507,6 +567,10 @@ class SpeedyApplyNewGradAdapter:
             flags = [e for e in _HARD_REJECT_EMOJI if e in raw_title]
             hard_reject_hint = bool(flags)
             title = _STRIP_EMOJI.sub("", raw_title).strip()
+            bad_title = check_title_ineligibility(title)
+            if bad_title:
+                logger.debug("Skipping ineligible title (%s): %s @ %s", bad_title["label"], title, company)
+                continue
 
             location = html_lib.unescape(_extract_location(cols[2]))
             apply_url = _extract_first_href(cols[4])
@@ -516,6 +580,10 @@ class SpeedyApplyNewGradAdapter:
             if not apply_url:
                 continue
             apply_url = html_lib.unescape(apply_url)
+
+            if not is_us_location(location, apply_url):
+                logger.debug("Skipping non-US listing (%s): %s @ %s", location, title, company)
+                continue
 
             age_label = html_lib.unescape(_extract_text(cols[5]))
             age_days = _parse_age_days(age_label)
@@ -611,6 +679,10 @@ class ZapplyNewGradAdapter:
                     continue
 
                 title = _STRIP_EMOJI.sub("", raw_title).strip()
+                bad_title = check_title_ineligibility(title)
+                if bad_title:
+                    logger.debug("Skipping ineligible title (%s): %s @ %s", bad_title["label"], title, company)
+                    continue
                 if self.exclude_internships and _INTERN_TITLE_RE.search(title):
                     continue
                 if re.search(
@@ -639,6 +711,9 @@ class ZapplyNewGradAdapter:
                 if not apply_url or not company or not title:
                     continue
                 apply_url = html_lib.unescape(apply_url)
+                if not is_us_location(location, apply_url):
+                    logger.debug("Skipping non-US listing (%s): %s @ %s", location, title, company)
+                    continue
                 details_url = ""
                 m_sr = re.search(r"/l/d/sr-([A-Za-z0-9_]+)-(\d+)", apply_url)
                 if m_sr:
@@ -752,6 +827,11 @@ class SmartRecruitersAdapter:
                 if not title or not company:
                     continue
 
+                bad_title = check_title_ineligibility(title)
+                if bad_title:
+                    logger.debug("Skipping ineligible title (%s): %s @ %s", bad_title["label"], title, company)
+                    continue
+
                 if self.exclude_internships and _INTERN_TITLE_RE.search(title):
                     continue
                 title_for_seniority = re.sub(
@@ -804,6 +884,109 @@ class SmartRecruitersAdapter:
         return ordered[: self.max_listings]
 
 
+# ── Raydar Workable Adapter ───────────────────────────────────────────────────
+
+_WORKABLE_WIDGET_URL = "https://apply.workable.com/api/v1/widget/accounts/{account}"
+
+
+class RaydarAdapter:
+    """
+    Queries Raydar's public Workable job board (apply.workable.com/raydar)
+    for fresh US AI/ML, Data Science, and New Grad SWE postings, filtering strictly
+    by recency, degree level (dropping PhDs), and non-technical roles.
+    """
+
+    def __init__(
+        self,
+        account: str = "raydar",
+        max_listings: int = 40,
+        max_age_days: int = 14,
+        countries: tuple[str, ...] = ("us", "united states"),
+        exclude_internships: bool = True,
+    ) -> None:
+        self.account = account
+        self.max_listings = max_listings
+        self.max_age_days = max_age_days
+        self.countries = {c.lower() for c in countries}
+        self.exclude_internships = exclude_internships
+
+    def fetch(self) -> list[JobListing]:
+        url = _WORKABLE_WIDGET_URL.format(account=self.account)
+        logger.info("Fetching Raydar job listings from %s", url)
+        try:
+            resp = requests.get(url, timeout=15, headers={"User-Agent": "Mozilla/5.0"})
+            resp.raise_for_status()
+            data = resp.json()
+        except Exception as exc:
+            logger.warning("Failed to fetch Raydar jobs from %s: %s", url, exc)
+            return []
+
+        jobs = data.get("jobs", [])
+        now = datetime.now(timezone.utc)
+        listings: list[JobListing] = []
+
+        for j in jobs:
+            country = (j.get("country") or "").strip().lower()
+            if self.countries and country and country not in self.countries:
+                continue
+
+            pub = j.get("published_on") or j.get("created_at")
+            if not pub:
+                continue
+            try:
+                dt = datetime.fromisoformat(pub).replace(tzinfo=timezone.utc)
+                age_days = (now - dt).total_seconds() / 86400.0
+            except ValueError:
+                continue
+            if age_days > self.max_age_days:
+                continue
+
+            title = (j.get("title") or "").strip()
+            if not title:
+                continue
+
+            # Title ineligibility check (drops PhDs, Skill Level 0, Senior, Non-tech)
+            bad_title = check_title_ineligibility(title)
+            if bad_title:
+                continue
+
+            # Must match AI/ML, Data Science, or SWE relevant roles
+            if not _SR_RELEVANT_TITLE_RE.search(title):
+                continue
+
+            sc = (j.get("shortcode") or "").strip()
+            if not sc:
+                continue
+
+            city = (j.get("city") or "").strip()
+            state = (j.get("state") or "").strip()
+            loc_parts = [p for p in (city, state) if p]
+            loc = ", ".join(loc_parts) or "United States"
+            if j.get("telecommuting"):
+                loc += " (Remote)"
+
+            age_label = f"{int(age_days)}d" if age_days >= 1.0 else f"{max(1, int(age_days * 24))}h"
+            apply_url = f"https://apply.workable.com/{self.account}/j/{sc}/apply/"
+            details_url = f"https://apply.workable.com/api/v2/accounts/{self.account}/jobs/{sc}"
+
+            listings.append(
+                JobListing(
+                    company="Raydar",
+                    title=title,
+                    location=loc,
+                    apply_url=apply_url,
+                    age_label=age_label,
+                    source="raydar",
+                    details_url=details_url,
+                )
+            )
+            if len(listings) >= self.max_listings:
+                break
+
+        logger.info("Raydar: %d fresh filtered listings matched", len(listings))
+        return listings
+
+
 # ── Multi-Source Orchestrator ──────────────────────────────────────────────────
 
 def _load_sources_config(config_path: Path = _JOB_SEARCH_CONFIG_PATH) -> dict:
@@ -819,18 +1002,35 @@ def _load_sources_config(config_path: Path = _JOB_SEARCH_CONFIG_PATH) -> dict:
 def fetch_all_sources(
     max_listings_per_source: int = 60,
     config_path: Path = _JOB_SEARCH_CONFIG_PATH,
+    selected_source: str | None = None,
 ) -> list[JobListing]:
     """
     Fetch listings from all enabled sources in config/job_search.yaml, interleave
     them in round-robin order so every source gets fair coverage within run limits,
     and deduplicate across sources by normalized URL and (company, title).
+
+    If selected_source is specified (e.g. 'raydar', 'simplify', 'zapply_ds'),
+    only that platform is scraped for the run.
     """
     src_cfg = _load_sources_config(config_path)
+
+    target_src = (selected_source or "").strip().lower()
+    board_only: set[str] | None = None
+    if target_src in ("greenhouse", "lever", "ashby"):
+        board_only = {target_src}
+        target_src = "company_boards"
+    if target_src and target_src != "all":
+        # Ensure target source dict exists and disable others
+        for k in ("simplify", "speedyapply_ai", "zapply_ds", "smartrecruiters", "raydar", "company_boards"):
+            if k not in src_cfg:
+                src_cfg[k] = {"enabled": False}
+            src_cfg[k]["enabled"] = (k == target_src)
 
     simplify_cfg = src_cfg.get("simplify", {"enabled": True, "max_age_days": 14})
     sa_cfg = src_cfg.get("speedyapply_ai", {"enabled": True, "max_age_days": 14})
     zapply_cfg = src_cfg.get("zapply_ds", {"enabled": True, "max_age_days": 14, "exclude_internships": True})
     sr_cfg = src_cfg.get("smartrecruiters", {"enabled": True, "max_age_days": 14, "exclude_internships": True})
+    raydar_cfg = src_cfg.get("raydar", {"enabled": True, "max_age_days": 14, "exclude_internships": True})
     buckets: list[list[JobListing]] = []
 
     if simplify_cfg.get("enabled", True):
@@ -868,6 +1068,39 @@ def fetch_all_sources(
                 exclude_internships=bool(sr_cfg.get("exclude_internships", True)),
             ).fetch()
         )
+
+    if raydar_cfg.get("enabled", True):
+        buckets.append(
+            RaydarAdapter(
+                account=str(raydar_cfg.get("account", "raydar")),
+                max_listings=min(max_listings_per_source, 40),
+                max_age_days=int(raydar_cfg.get("max_age_days", 14)),
+                exclude_internships=bool(raydar_cfg.get("exclude_internships", True)),
+            ).fetch()
+        )
+
+    boards_cfg = src_cfg.get("company_boards", {"enabled": True, "max_age_days": 14})
+    if boards_cfg.get("enabled", True):
+        from src.scraper.ats_boards import fetch_company_boards
+
+        try:
+            rows = fetch_company_boards(int(boards_cfg.get("max_age_days", 14)), only=board_only)
+        except Exception as exc:
+            logger.warning("Company boards failed: %s", exc)
+            rows = []
+        buckets.append([
+            JobListing(
+                company=r["company"],
+                title=r["title"],
+                location=r["location"],
+                apply_url=r["apply_url"],
+                age_label=(f"{int(r['age'])}d" if r["age"] >= 1 else f"{max(1, int(r['age'] * 24))}h"),
+                source=r["source"],
+                details_url=r["details_url"],
+                prefetched_text=r["text"],
+            )
+            for r in rows
+        ])
 
     # Interleave across sources so --limit N draws balanced candidates from every feed
     merged: list[JobListing] = []
@@ -949,15 +1182,30 @@ def extract_page_text(url: str, timeout_ms: int = 20_000) -> str:
             # Randomised polite delay before navigation (anti-bot courtesy)
             time.sleep(random.uniform(1.5, 3.5))
 
+            is_workday = "myworkdayjobs.com" in url.lower()
+            wait_strategy = "networkidle" if is_workday else "domcontentloaded"
+
             try:
-                page.goto(url, wait_until="domcontentloaded", timeout=timeout_ms)
+                page.goto(url, wait_until=wait_strategy, timeout=timeout_ms)
                 # Give JS a moment to settle
                 page.wait_for_timeout(1500)
             except PWTimeout:
                 logger.warning("Navigation timed out for %s — returning partial text", url)
 
             text: str = page.evaluate("document.body.innerText") or ""
+
+            # If text is very short or shows loading state, give networkidle an opportunity to complete
+            if (len(text.strip()) < 300 or "loading" in text.lower()) and wait_strategy != "networkidle":
+                try:
+                    page.wait_for_load_state("networkidle", timeout=5000)
+                    text = page.evaluate("document.body.innerText") or text
+                except Exception:
+                    pass
+
             browser.close()
+
+        import html
+        text = html.unescape(text)
 
         logger.debug("Extracted %d chars from %s", len(text), url)
         return text

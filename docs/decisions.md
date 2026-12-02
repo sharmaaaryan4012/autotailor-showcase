@@ -195,3 +195,39 @@ All patterns are case-insensitive and applied to the full job description text.
 | No filtering (apply to everything) | Wastes quota; introduces noise into output; violates correctness requirement |
 | External eligibility API | No free option exists; adds vendor dependency |
 
+---
+
+## ADR-005: Inventory-Gated, Rule-Based Resume Selection
+
+**Date:** 2026-12-02
+
+**Context:** ADR-003 kept bullets immutable, but Gemini still chose projects and its extracted keywords were appended to the Skills lines, so a JD could put a skill on the resume that the candidate never used. Manual runs also had no way to choose projects or skills.
+
+**Decision:** Resume content is decided by a deterministic engine. `config/skills.yaml` lists every claimable skill with evidence; `config/projects.yaml` tags each project with skills and topics. A rule-based matcher scores the JD, the selector picks projects and skills, and the builder fills fixed slots and audits the result. Manual runs accept `Projects:` and `Skills:` pins. LLM output, where still used by the job-search pipeline, is only a suggestion filtered through the inventory.
+
+**Consequences:** Same input always gives the same resume, with a report explaining each choice. New skills need an explicit inventory entry, which is the intended friction.
+
+---
+
+## ADR-006: Rule-Based Job Selection and Direct Company Boards
+
+**Date:** 2026-12-02
+
+**Context:** The watcher delivered 0 to 4 resumes per run instead of 7: the GitHub new-grad feeds returned about 77 listings, nearly all already seen. Gemini decided relevance and fit, and listings were taken in feed order, so the first passing jobs were sent rather than the best.
+
+**Decision:** Add the public Greenhouse, Lever and Ashby job-board APIs for a curated list of companies (`config/companies.yaml`). Replace the Gemini gate with a rule-based fit score that reuses the resume inventory (coverage, depth, project match, title, entry-level signals). Each run scores the most promising listings, then sends the top ones above a cutoff, capped at 7 per run and 14 per calendar day (tracked in the state file). Every run writes a report with per-source counts, rejection reasons and the ranked shortlist. Gemini remains available behind `--gemini`.
+
+**Consequences:** More and fresher listings, deterministic and explainable picks, no API quota dependency. The company list needs occasional upkeep when a company changes ATS.
+
+---
+
+## ADR-007: Config-Driven Code, Sample Candidate, and a Config Check
+
+**Date:** 2026-12-02
+
+**Context:** The engine is meant to be reusable, but some personal details lived in code (experience role IDs, the Gemini prompt's candidate description, the launchd label, a default excluded company) and the tests asserted on one person's projects.
+
+**Decision:** Everything personal moves to config: `experience_roles` in `skills.yaml`, `llm_candidate_summary` in `candidate_profile.yaml`, the `eligibility` switches and `excluded_companies` in `job_search.yaml`, and a label derived from the macOS username in `run.sh`. A fictional sample candidate lives in `tests/fixtures/`; engine tests run on it, while `tests/test_config.py` and `./manual.sh check` validate whoever's real config is installed. Unused keys were removed from `job_search.yaml`.
+
+**Consequences:** The same code runs for anyone; the public showcase is this code plus the sample candidate. Personal content stays in config and gitignored files.
+

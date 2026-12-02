@@ -1,0 +1,128 @@
+# =============================================================================
+# Target companies read straight from their public job boards (no login, no LLM).
+# =============================================================================
+# Each entry is the company's board ID on that ATS, i.e. the part of the URL:
+#   greenhouse: boards.greenhouse.io/<id>     lever: jobs.lever.co/<id>     ashby: jobs.ashbyhq.com/<id>
+# Every ID below was checked to return jobs on 2026-12-02.
+# To add a company, find its careers page, see which of the three it uses, and add the ID.
+# Only titles that look like new-grad / entry ML, AI, data or software roles are kept.
+# =============================================================================
+
+greenhouse:
+  # AI labs and AI infrastructure
+  anthropic: Anthropic
+  scaleai: Scale AI
+  databricks: Databricks
+  togetherai: Together AI
+  snorkelai: Snorkel AI
+  sambanovasystems: SambaNova
+  labelbox: Labelbox
+  gleanwork: Glean
+  # Product and consumer tech
+  stripe: Stripe
+  figma: Figma
+  airbnb: Airbnb
+  robinhood: Robinhood
+  discord: Discord
+  pinterest: Pinterest
+  lyft: Lyft
+  dropbox: Dropbox
+  coinbase: Coinbase
+  instacart: Instacart
+  doordashusa: DoorDash
+  reddit: Reddit
+  asana: Asana
+  airtable: Airtable
+  duolingo: Duolingo
+  roblox: Roblox
+  twitch: Twitch
+  nextdoor: Nextdoor
+  squarespace: Squarespace
+  faire: Faire
+  # Fintech
+  affirm: Affirm
+  chime: Chime
+  brex: Brex
+  mercury: Mercury
+  carta: Carta
+  block: Block
+  # Infrastructure, data and dev tools
+  cloudflare: Cloudflare
+  datadog: Datadog
+  mongodb: MongoDB
+  elastic: Elastic
+  twilio: Twilio
+  gitlab: GitLab
+  vercel: Vercel
+  okta: Okta
+  zscaler: Zscaler
+  abnormalsecurity: Abnormal Security
+  fivetran: Fivetran
+  starburst: Starburst
+  singlestore: SingleStore
+  neo4j: Neo4j
+  yugabyte: Yugabyte
+  cockroachlabs: Cockroach Labs
+  mixpanel: Mixpanel
+  # Autonomy, robotics, hardware
+  waymo: Waymo
+  nuro: Nuro
+  motional: Motional
+  kodiak: Kodiak
+  stackav: Stack AV
+  samsara: Samsara
+  verkada: Verkada
+  # Health and science
+  pathai: PathAI
+  recursionpharmaceuticals: Recursion
+  # Other
+  gusto: Gusto
+  flexport: Flexport
+  checkr: Checkr
+  tripactions: Navan
+
+lever:
+  palantir: Palantir
+  zoox: Zoox
+  spotify: Spotify
+
+ashby:
+  # AI labs and AI infrastructure
+  openai: OpenAI
+  cohere: Cohere
+  perplexity: Perplexity
+  anyscale: Anyscale
+  character: Character.AI
+  cerebras: Cerebras
+  lambda: Lambda
+  baseten: Baseten
+  modal: Modal
+  elevenlabs: ElevenLabs
+  cognition: Cognition
+  factory: Factory
+  harvey: Harvey
+  sierra: Sierra
+  writer: Writer
+  replit: Replit
+  suno: Suno
+  pinecone: Pinecone
+  # Product and dev tools
+  notion: Notion
+  ramp: Ramp
+  plaid: Plaid
+  linear: Linear
+  benchling: Benchling
+  snowflake: Snowflake
+  clickhouse: ClickHouse
+  supabase: Supabase
+  temporal: Temporal
+  sentry: Sentry
+  amplitude: Amplitude
+  quora: Quora
+  webflow: Webflow
+  redis: Redis
+  astronomer: Astronomer
+  airbyte: Airbyte
+  # Autonomy and robotics
+  skydio: Skydio
+  wayve: Wayve

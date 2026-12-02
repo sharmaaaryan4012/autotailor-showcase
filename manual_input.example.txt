@@ -1,17 +1,27 @@
 # ==============================================================================
 # AutoTailor Manual Input
 #
-# Instructions:
-# 1. (Optional) You can fill in the headers below, or leave them blank.
-#    If blank, Gemini will automatically detect the Company and Role Title!
-# 2. Paste the full job description below the separator line (---).
-# 3. Save this file and run: ./manual.sh
+# 1. Fill in any headers you want. All are optional.
+#      Projects: 1 to 3 project IDs or names to force onto the resume, e.g. Sightline, LEDGERFLOW
+#                (the rest are picked from the JD). Run ./manual.sh --list for IDs.
+#      Skills:   skills to put first on their Skills line, e.g. Swift, Go
+#                (must exist in config/skills.yaml, or the run stops)
+#      Exclude Projects / Exclude Skills: keep these off this resume
+#      Project Count: 3 (4+3+2 bullets, the default, fills the page) or 2 (4+4).
+#      Order:    relevance (best match first, default) or recent (newest first)
+#      Track:    ai or ds (only changes the certifications line). Blank = automatic.
+# 2. Paste the full job description below the --- line.
+# 3. Run ./manual.sh   (or ./manual.sh --dry-run to see the picks without a PDF)
 # ==============================================================================
 Company: 
 Role: 
-Keywords: 
+Projects: 
+Skills: 
+Exclude Projects: 
+Exclude Skills: 
+Project Count: 
+Order: 
 Track: 
 URL: 
 ---
 [Paste job description from the internet here]
-

@@ -1,0 +1,44 @@
+Example Robotics | Machine Learning Engineer, New Grad
+
+Track: AI_ENGINEERING (title 'Machine Learning Engineer, New Grad')
+Certifications: AWS Certified Cloud Practitioner, Docker Foundations
+
+Projects:
+  SIGHTLINE      4 bullets  score  24.06  best JD match  matched: PyTorch, NumPy, Docker, Python, #computer_vision, #deep_learning, #data_engineering
+    bullets 1, 2, 3, 4 of 4 (default)
+  CHURNCAST      3 bullets  score   9.62  best JD match  matched: Python, SQL, #classical_ml
+    bullets 1, 2, 4 of 4 (JD match)
+  POCKETCOACH    2 bullets  score   5.86  best JD match  matched: FastAPI, Python, REST APIs
+    bullets 1, 3 of 4 (JD match)
+  not used: LEDGERFLOW (4.85), TRAILMAP (2.92), NETPROBE (1.83)
+
+Skills:
+  Languages (37/84 chars): Python, SQL, Java, JavaScript, C++, R
+    why: Python [always], SQL [always]
+  Software Engineering (50/84 chars): Docker, REST APIs, FastAPI, Git, PostgreSQL, CI/CD
+    why: Docker [always], REST APIs [jd], FastAPI [always]
+  AI & Machine Learning (45/84 chars): PyTorch, NumPy, scikit-learn, pandas, XGBoost
+    why: PyTorch [always], NumPy [jd], scikit-learn [always]
+
+Experience bullets moved up for this JD:
+  GLOBEX_01 > GLOBEX_02 > GLOBEX_03 > GLOBEX_04  ->  GLOBEX_01 > GLOBEX_03 > GLOBEX_04 > GLOBEX_02
+
+Gaps (JD asks for these; they are not in your skills inventory):
+  Kubernetes         mentioned / preferred  "- Kubernetes or Spark"
+  Spark              mentioned / preferred  "- Kubernetes or Spark"
+
+JD matches (score, from line):
+  #computer_vision   2.50  "- Experience with deep learning and image classification"
+  Docker             2.00  "- SQL and Docker"
+  NumPy              2.00  "- Python, PyTorch and NumPy"
+  PyTorch            2.00  "- Python, PyTorch and NumPy"
+  Python             2.00  "- Python, PyTorch and NumPy"
+  SQL                2.00  "- SQL and Docker"
+  #classical_ml      2.00  "- Experience with deep learning and image classification"
+  #deep_learning     2.00  "- Experience with deep learning and image classification"
+  REST APIs          1.50  "- Build data pipelines and REST APIs that serve model results to operators"
+  #data_engineering  1.50  "- Build data pipelines and REST APIs that serve model results to operators"
+  #data_visualization 1.50  "- Work with product teams on dashboards that track model quality"
+  FastAPI            1.00  "- FastAPI"
+
+ATS read-back: every skill, project name and link is readable.

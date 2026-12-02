@@ -149,11 +149,16 @@ def send_alert(
             "inline": False,
         },
         {
-            "name": "💬 Reasoning",
+            "name": "💬 Why",
             "value": reasoning[:1020] if reasoning else "—",  # Discord field limit: 1024
             "inline": False,
         },
     ]
+
+    # Extra (name, value) rows from the caller, e.g. matched skills, gaps, projects used.
+    for name, value in job_meta.get("extra_fields") or []:
+        if value:
+            fields.append({"name": str(name)[:250], "value": str(value)[:1020], "inline": False})
 
     hm_text = _format_contacts_field(hiring_managers, max_items=4)
     if hm_text:

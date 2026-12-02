@@ -1,11 +1,10 @@
 # =============================================================================
-# Candidate Profile Configuration Example
+# Candidate profile
 # =============================================================================
-# Copy this file to `config/candidate_profile.yaml` and customize it with your
-# personal details.
-#
-# NOTE: `config/candidate_profile.yaml` is ignored by git to ensure your personal
-# data (name, email, phone, GPA, universities) is never leaked or tracked publicly.
+# Copy to config/candidate_profile.yaml (gitignored, never committed) and fill in.
+# These values fill the {{ ... }} placeholders in your base resume
+# (data/base_resumes/base_master.md, or template_master.md until you make one).
+# Add any key you like and reference it in your base resume as {{ key }}.
 # =============================================================================
 
 candidate_name: "John Doe"
@@ -13,16 +12,14 @@ email: "john.doe@university.edu"
 phone: "+1 (555) 019-2834"
 website: "johndoe.dev"
 linkedin_url: "linkedin.com/in/johndoe"
-github_url: "github.com/johndoe"
 
-university_1: "Top Tier University, School of Management"
-degree_1: "Master of Science in Management"
-grad_date_1: "June 2027"
+university_1: "State University, College of Engineering"
+degree_1: "Bachelor of Science in Computer Science"
+grad_date_1: "May 2026"
+gpa_1: "GPA: 3.80/4.00"
 
-university_2: "Premier University, College of Engineering"
-degree_2: "Bachelor of Science in Mathematics & Computer Science"
-grad_date_2: "May 2026"
-gpa_2: "GPA: 3.80/4.00"
-
-project_1: "The Open Universal Data Marketplace"
-project_2: "SkyRipple"
+# Optional: one-sentence description of you, used only by the optional Gemini
+# relevance check (./run.sh --gemini). Leave it out to use a generic new-grad summary.
+llm_candidate_summary: >-
+  an upcoming new graduate (BS Computer Science, May 2026; no PhD) with ML and software
+  internships, targeting entry-level ML engineering, software engineering and data science roles

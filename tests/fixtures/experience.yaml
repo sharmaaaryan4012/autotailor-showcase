@@ -1,0 +1,19 @@
+# =============================================================================
+# SAMPLE experience bullet tags. Replace with your own.
+# =============================================================================
+# Keys are the <!-- ID: ... --> comments on your base resume's experience bullets.
+# Bullets are never removed or reworded: within each role the first bullet stays
+# first and the rest are reordered so JD-relevant ones come earlier.
+# Tags are skills (whose evidence cites the role) or topics from config/skills.yaml.
+# =============================================================================
+bullets:
+  ACME_01: [XGBoost, classical_ml]
+  ACME_02: [PyTorch, nlp, deep_learning]
+  ACME_03: [data_engineering, testing]
+  GLOBEX_01: [FastAPI, REST APIs, distributed_systems]
+  GLOBEX_02: [PostgreSQL, payments]
+  GLOBEX_03: [Docker, CI/CD, testing]
+  GLOBEX_04: [React, frontend, data_visualization]
+  INITECH_01: [SQL, R, statistics]
+  INITECH_02: [pandas, data_engineering]
+  INITECH_03: [analytics]

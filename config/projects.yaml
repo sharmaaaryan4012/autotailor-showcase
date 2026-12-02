@@ -1,0 +1,147 @@
+# =============================================================================
+# SAMPLE project bank (fictional candidate "John Doe"). Replace with your own.
+# =============================================================================
+# Each project:
+#   header:      one HTML row: name | link on the left, dates on the right.
+#                A non-GitHub link counts as a live site; dates like "Mar 2025",
+#                "Jun 2025 &ndash; Aug 2025" or "... &ndash; Present" set recency.
+#   skills:      skills from config/skills.yaml (each must cite this project as evidence)
+#   topics:      topics from config/skills.yaml
+#   bullet_tags: one list per bullets_4 entry, same order; decides which bullets show
+#   bullets_4:   your four bullets, each short enough for ONE line (about 100-115 chars)
+#   bullets_3 / bullets_2: hand-picked subsets used when the JD matches nothing
+#
+# Order on the page: best JD match first; near-ties (within 10%) go to live sites,
+# then newer projects; `priority` is the final tie-break.
+# After editing, run: ./manual.sh check
+# =============================================================================
+
+priority: [LEDGERFLOW, SIGHTLINE, POCKETCOACH, CHURNCAST, TRAILMAP, NETPROBE]
+
+projects:
+  POCKETCOACH:
+    header: <div class="row bold"><span>PocketCoach | <a href="https://pocketcoach.johndoe.dev">pocketcoach.johndoe.dev</a></span><span>Sep 2025 &ndash; Present</span></div>
+    skills: [Swift, SwiftUI, FastAPI, Pydantic, Python, REST APIs]
+    topics: [mobile, llm, nlp]
+    bullet_tags:
+    - [Swift, SwiftUI, FastAPI, mobile]
+    - [Swift, nlp, mobile]
+    - [Pydantic, REST APIs, llm]
+    - [Swift, mobile]
+    bullets_4:
+    - Built a native iOS fitness coaching app in Swift and SwiftUI on a FastAPI backend, used by 1,200 beta testers
+    - Parsed free-text workout notes on device with Apple NaturalLanguage, so no health data leaves the phone
+    - Added an LLM weekly-summary endpoint with Pydantic-validated outputs, rejecting malformed model replies
+    - Cut app cold start from 2.1s to 0.8s by lazy-loading local stores and prefetching the home screen feed
+    bullets_3:
+    - Built a native iOS fitness coaching app in Swift and SwiftUI on a FastAPI backend, used by 1,200 beta testers
+    - Parsed free-text workout notes on device with Apple NaturalLanguage, so no health data leaves the phone
+    - Added an LLM weekly-summary endpoint with Pydantic-validated outputs, rejecting malformed model replies
+    bullets_2:
+    - Built a native iOS fitness coaching app in Swift and SwiftUI on a FastAPI backend, used by 1,200 beta testers
+    - Parsed free-text workout notes on device with Apple NaturalLanguage, so no health data leaves the phone
+  SIGHTLINE:
+    header: <div class="row bold"><span>Sightline | <a href="https://github.com/johndoe/sightline">github.com/johndoe/sightline</a></span><span>Jan 2025 &ndash; May 2025</span></div>
+    skills: [PyTorch, NumPy, Docker, Python]
+    topics: [computer_vision, deep_learning, data_engineering]
+    bullet_tags:
+    - [PyTorch, computer_vision, deep_learning]
+    - [NumPy, computer_vision, data_engineering]
+    - [Docker, cloud]
+    - [deep_learning, testing, data_visualization]
+    bullets_4:
+    - Trained a PyTorch defect detector on 18,000 labeled factory images, reaching 94% recall on held-out lines
+    - Wrote NumPy augmentation and tiling code that tripled usable training samples from high-resolution scans
+    - Packaged inference in Docker with a batch API, processing a full shift of camera frames in under 4 minutes
+    - Compared three backbones with a reproducible evaluation harness and per-class error analysis dashboards
+    bullets_3:
+    - Trained a PyTorch defect detector on 18,000 labeled factory images, reaching 94% recall on held-out lines
+    - Wrote NumPy augmentation and tiling code that tripled usable training samples from high-resolution scans
+    - Packaged inference in Docker with a batch API, processing a full shift of camera frames in under 4 minutes
+    bullets_2:
+    - Trained a PyTorch defect detector on 18,000 labeled factory images, reaching 94% recall on held-out lines
+    - Wrote NumPy augmentation and tiling code that tripled usable training samples from high-resolution scans
+  TRAILMAP:
+    header: <div class="row bold"><span>Trailmap | <a href="https://trailmap.johndoe.dev">trailmap.johndoe.dev</a></span><span>Mar 2025</span></div>
+    skills: [Next.js, React, TypeScript, JavaScript, PostgreSQL]
+    topics: [frontend, data_visualization]
+    bullet_tags:
+    - [Next.js, TypeScript, frontend, data_visualization]
+    - [PostgreSQL, data_engineering]
+    - [React, frontend]
+    - [data_engineering, testing]
+    bullets_4:
+    - Built a Next.js and TypeScript trail-planning site with interactive maps, serving 3,000 monthly visitors
+    - Modeled trails, segments and closures in PostgreSQL with spatial indexes, answering route queries in 40ms
+    - Designed accessible React components with keyboard navigation and screen-reader labels for every map layer
+    - Imported park-service data nightly with a validation step that blocks deploys on broken or missing records
+    bullets_3:
+    - Built a Next.js and TypeScript trail-planning site with interactive maps, serving 3,000 monthly visitors
+    - Modeled trails, segments and closures in PostgreSQL with spatial indexes, answering route queries in 40ms
+    - Designed accessible React components with keyboard navigation and screen-reader labels for every map layer
+    bullets_2:
+    - Built a Next.js and TypeScript trail-planning site with interactive maps, serving 3,000 monthly visitors
+    - Modeled trails, segments and closures in PostgreSQL with spatial indexes, answering route queries in 40ms
+  NETPROBE:
+    header: <div class="row bold"><span>NetProbe | <a href="https://github.com/johndoe/netprobe">github.com/johndoe/netprobe</a></span><span>Oct 2024</span></div>
+    skills: [Python, Linux, TCP/IP]
+    topics: [networking, systems_programming]
+    bullet_tags:
+    - [Python, networking]
+    - [TCP/IP, networking, systems_programming]
+    - [Linux, networking, distributed_systems]
+    - [data_engineering, testing]
+    bullets_4:
+    - Wrote a Python network latency monitor that probes 50 hosts per second and flags packet loss within 3s
+    - Parsed raw TCP/IP headers from packet captures to trace retransmissions and duplicate ACKs per connection
+    - Ran fault-injection experiments on Linux network namespaces to measure recovery time after link failures
+    - Exported per-flow metrics as versioned JSON and CSV files so results could be diffed across test runs
+    bullets_3:
+    - Wrote a Python network latency monitor that probes 50 hosts per second and flags packet loss within 3s
+    - Parsed raw TCP/IP headers from packet captures to trace retransmissions and duplicate ACKs per connection
+    - Ran fault-injection experiments on Linux network namespaces to measure recovery time after link failures
+    bullets_2:
+    - Wrote a Python network latency monitor that probes 50 hosts per second and flags packet loss within 3s
+    - Parsed raw TCP/IP headers from packet captures to trace retransmissions and duplicate ACKs per connection
+  LEDGERFLOW:
+    header: <div class="row bold"><span>LedgerFlow | <a href="https://ledgerflow.johndoe.dev">ledgerflow.johndoe.dev</a></span><span>Jun 2025 &ndash; Aug 2025</span></div>
+    skills: [Go, PostgreSQL, Redis, Docker, AWS, Terraform, REST APIs]
+    topics: [distributed_systems, cloud, payments]
+    bullet_tags:
+    - [Go, REST APIs, AWS, Terraform, payments, cloud]
+    - [Docker, distributed_systems]
+    - [Redis, distributed_systems]
+    - [PostgreSQL, distributed_systems, payments]
+    bullets_4:
+    - Built a double-entry payments ledger in Go with idempotent REST APIs, deployed on AWS with Terraform
+    - Containerized the API and worker with Docker and load-tested them to 2,500 writes per second on one node
+    - Cached balance reads in Redis with write-through invalidation, keeping reads under 5ms at peak load
+    - Modeled settlements as a PostgreSQL state machine with row locks, so retried jobs never double-charge
+    bullets_3:
+    - Built a double-entry payments ledger in Go with idempotent REST APIs, deployed on AWS with Terraform
+    - Containerized the API and worker with Docker and load-tested them to 2,500 writes per second on one node
+    - Cached balance reads in Redis with write-through invalidation, keeping reads under 5ms at peak load
+    bullets_2:
+    - Built a double-entry payments ledger in Go with idempotent REST APIs, deployed on AWS with Terraform
+    - Containerized the API and worker with Docker and load-tested them to 2,500 writes per second on one node
+  CHURNCAST:
+    header: <div class="row bold"><span>ChurnCast | <a href="https://github.com/johndoe/churncast">github.com/johndoe/churncast</a></span><span>Dec 2024</span></div>
+    skills: [Python, scikit-learn, XGBoost, pandas, SQL, R]
+    topics: [classical_ml, statistics, analytics]
+    bullet_tags:
+    - [XGBoost, scikit-learn, classical_ml]
+    - [SQL, pandas, classical_ml, data_engineering]
+    - [R, statistics]
+    - [analytics, data_visualization]
+    bullets_4:
+    - Built a churn prediction model with XGBoost and scikit-learn on 400,000 subscriber records, AUC 0.87
+    - Engineered 35 behavioral features in SQL and pandas, with leakage checks against the prediction date
+    - Estimated retention-offer lift with a designed A/B test and regression in R, reporting confidence intervals
+    - Published a dashboard of weekly churn risk by segment for the marketing team's outreach planning
+    bullets_3:
+    - Built a churn prediction model with XGBoost and scikit-learn on 400,000 subscriber records, AUC 0.87
+    - Engineered 35 behavioral features in SQL and pandas, with leakage checks against the prediction date
+    - Estimated retention-offer lift with a designed A/B test and regression in R, reporting confidence intervals
+    bullets_2:
+    - Built a churn prediction model with XGBoost and scikit-learn on 400,000 subscriber records, AUC 0.87
+    - Engineered 35 behavioral features in SQL and pandas, with leakage checks against the prediction date

@@ -1,0 +1,22 @@
+Company: Example Robotics
+Role: Machine Learning Engineer, New Grad
+Projects:
+Skills:
+---
+About Us
+Example Robotics builds inspection robots for factories. Great benefits and a Swift-moving team.
+
+What you'll do
+- Train and deploy computer vision models that find defects on production lines
+- Build data pipelines and REST APIs that serve model results to operators
+- Work with product teams on dashboards that track model quality
+
+Minimum Qualifications
+- BS in Computer Science or a related field (new grads welcome)
+- Python, PyTorch and NumPy
+- SQL and Docker
+- Experience with deep learning and image classification
+
+Preferred Qualifications
+- Kubernetes or Spark
+- FastAPI

@@ -133,6 +133,16 @@ def render_to_pdf(html_content: str, output_path: str, profile_data: dict | None
             pass
 
 
+_OVERFLOW_JS = """
+() => {
+  const limit = document.body.getBoundingClientRect().right + 0.5;
+  return [...document.querySelectorAll('.skills-row > div:last-child, .row > span, li')]
+    .filter(e => e.getBoundingClientRect().right > limit)
+    .map(e => e.textContent.trim().slice(0, 60));
+}
+"""
+
+
 def _playwright_print(html_path: str, output: Path) -> bool:
     """
     Print the HTML file to PDF via Playwright synchronous API.
@@ -148,7 +158,16 @@ def _playwright_print(html_path: str, output: Path) -> bool:
             browser = pw.chromium.launch(headless=True)
             page = browser.new_page()
 
+            # Lay out at the printable A4 width (8.27in - 2 x 0.4in = 717px) so we can
+            # catch single-line rows (skills, project headers) that run past the margin.
+            page.set_viewport_size({"width": 717, "height": 1100})
+            page.emulate_media(media="print")
             page.goto(f"file://{html_path}", wait_until="networkidle")
+            overflow = page.evaluate(_OVERFLOW_JS)
+            if overflow:
+                logger.error("Lines run past the right margin: %s", overflow)
+                browser.close()
+                return False
 
             page.pdf(
                 path=str(output),
