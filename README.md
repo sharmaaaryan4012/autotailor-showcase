@@ -231,4 +231,4 @@ docs/                              architecture, automation, design decisions
 
 ## License
 
-MIT License. Contributions and PRs welcome.
+MIT License, see [LICENSE](LICENSE). Contributions and PRs welcome.
